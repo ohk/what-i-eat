@@ -1,0 +1,70 @@
+export interface ChangelogEntry {
+  /** The `{BASE}.{Minor}` this shipped in, e.g. "0.1". */
+  version: string;
+  /** ISO date, YYYY-MM-DD. */
+  date: string;
+  changes: string[];
+}
+
+const BASE = 0;
+const MINOR = 1;
+
+/** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
+export const FEATURE_VERSION = `${BASE}.${MINOR}`;
+
+/**
+ * Full app version, `{BASE}.{Minor}.{TIMESTAMP}`. The timestamp is the Unix
+ * seconds captured at build time (injected via Vite `define`), so every build
+ * gets a unique version string.
+ */
+export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
+
+/**
+ * Version history, newest first. Add a new entry (and bump BASE/MINOR above)
+ * on every deploy that ships a user-facing change.
+ */
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.1",
+    date: "2026-07-02",
+    changes: [
+      "Added an in-app changelog with a \"What's new\" popup that appears when the app updates.",
+    ],
+  },
+];
+
+/** Extract the `{BASE}.{Minor}` prefix from a full version string. */
+function featurePart(fullVersion: string): string {
+  const parts = fullVersion.split(".");
+  return parts.slice(0, 2).join(".");
+}
+
+/** Compare two `{BASE}.{Minor}` strings numerically. */
+function compareFeature(a: string, b: string): number {
+  const [aBase, aMinor] = a.split(".").map(Number);
+  const [bBase, bMinor] = b.split(".").map(Number);
+  if (aBase !== bBase) return aBase - bBase;
+  return aMinor - bMinor;
+}
+
+/**
+ * Entries to surface in the "What's new" popup given the last full version the
+ * user saw.
+ * - `null` (first-ever run): no entries (nothing is "new" to a new user).
+ * - Newer `{BASE}.{Minor}` available: all entries newer than what they saw.
+ * - Only the timestamp changed (fresh deploy, same feature version): the single
+ *   latest entry, so the popup always has content to show.
+ */
+export function getEntriesSince(
+  lastSeenFullVersion: string | null,
+): ChangelogEntry[] {
+  if (!lastSeenFullVersion) return [];
+
+  const lastSeenFeature = featurePart(lastSeenFullVersion);
+  const newer = CHANGELOG.filter(
+    (entry) => compareFeature(entry.version, lastSeenFeature) > 0,
+  );
+
+  if (newer.length > 0) return newer;
+  return CHANGELOG.slice(0, 1);
+}

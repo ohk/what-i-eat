@@ -1,0 +1,19 @@
+---
+description: Require a changelog entry and version bump on every deploy
+alwaysApply: true
+---
+
+# Update the changelog on every deploy
+
+Whenever you deploy this app (e.g. `npm run deploy`, `wrangler deploy`, or any
+push that ships to production), you MUST first update `src/lib/changelog.ts`:
+
+1. Bump `MINOR` (or `BASE` for a major change) in `src/lib/changelog.ts`.
+2. Prepend a new `CHANGELOG` entry at the top of the array:
+   - `version`: the new `{BASE}.{Minor}` (e.g. `"0.2"`)
+   - `date`: today's date, `YYYY-MM-DD`
+   - `changes`: concise, user-facing bullet points of what changed
+3. Never deploy without a matching changelog entry describing the change.
+
+The `{TIMESTAMP}` part of the version is injected automatically at build time —
+do not set it by hand.

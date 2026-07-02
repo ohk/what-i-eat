@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { AppNav } from "@/components/AppNav";
+import { WhatsNew } from "@/components/WhatsNew";
 
 export function MainLayout() {
   const location = useLocation();
@@ -8,6 +9,7 @@ export function MainLayout() {
   return (
     <>
       <Outlet />
+      <WhatsNew />
       {!hideNav && <AppNav />}
     </>
   );

@@ -8,6 +8,9 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  define: {
+    __APP_BUILD_TIMESTAMP__: JSON.stringify(Math.floor(Date.now() / 1000)),
+  },
   plugins: [react(), tailwindcss(), cloudflare()],
   resolve: {
     alias: {
