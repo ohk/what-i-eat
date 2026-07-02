@@ -149,6 +149,7 @@ export function InBodyFormPage() {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(() => new Date());
   const [time, setTime] = useState(() => format(new Date(), "HH:mm"));
@@ -439,7 +440,6 @@ export function InBodyFormPage() {
               ref={scanInputRef}
               type="file"
               accept="image/*,.heic,.heif"
-              capture="environment"
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -450,9 +450,26 @@ export function InBodyFormPage() {
             <Button
               type="button"
               variant="outline"
-              className="h-auto w-full flex-col gap-2 rounded-xl border-dashed py-6"
+              className={`h-auto w-full flex-col gap-2 rounded-xl border-dashed py-6 transition-colors ${
+                dragging ? "border-primary bg-primary/5" : ""
+              }`}
               disabled={extracting}
               onClick={() => scanInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!extracting) setDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                setDragging(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (extracting) return;
+                const file = e.dataTransfer.files?.[0];
+                if (file) void handleScanSelected(file);
+              }}
             >
               {extracting ? (
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -460,12 +477,16 @@ export function InBodyFormPage() {
                 <Camera className="h-6 w-6 text-muted-foreground" />
               )}
               <span className="text-sm font-medium">
-                {extracting ? "Reading scan with AI…" : "Upload InBody printout"}
+                {extracting
+                  ? "Reading scan with AI…"
+                  : dragging
+                    ? "Drop scan to upload"
+                    : "Upload InBody printout"}
               </span>
               <span className="text-xs text-muted-foreground">
                 {extracting
                   ? "Converting your photo and extracting values"
-                  : "AI fills US units from your sheet — review and match below"}
+                  : "AI fills US units from your sheet — drag & drop or click to choose"}
               </span>
             </Button>
 

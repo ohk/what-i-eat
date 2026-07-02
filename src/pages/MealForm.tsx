@@ -63,6 +63,7 @@ export function MealFormPage() {
     { id: string; takenAt: string }[]
   >([]);
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [viewer, setViewer] = useState<{
     photos: PhotoViewerItem[];
     index: number;
@@ -143,6 +144,14 @@ export function MealFormPage() {
     } finally {
       setPreparing(false);
     }
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setDragging(false);
+    if (preparing) return;
+    const files = e.dataTransfer.files;
+    if (files && files.length) handleFiles(files);
   }
 
   function openExistingViewer(index: number) {
@@ -355,7 +364,6 @@ export function MealFormPage() {
                 id="photos"
                 type="file"
                 accept="image/*,.heic,.heif"
-                capture="environment"
                 multiple
                 className="sr-only"
                 onChange={(e) => {
@@ -366,9 +374,20 @@ export function MealFormPage() {
               <Button
                 type="button"
                 variant="outline"
-                className="h-auto w-full flex-col gap-2 rounded-xl border-dashed py-6"
+                className={`h-auto w-full flex-col gap-2 rounded-xl border-dashed py-6 transition-colors ${
+                  dragging ? "border-primary bg-primary/5" : ""
+                }`}
                 disabled={preparing}
                 onClick={() => photoInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!preparing) setDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                }}
+                onDrop={handleDrop}
               >
                 {preparing ? (
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -376,12 +395,16 @@ export function MealFormPage() {
                   <Camera className="h-6 w-6 text-muted-foreground" />
                 )}
                 <span className="text-sm font-medium">
-                  {preparing ? "Preparing photos…" : "Add photos"}
+                  {preparing
+                    ? "Preparing photos…"
+                    : dragging
+                      ? "Drop photos to add"
+                      : "Add photos"}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {preparing
                     ? "Converting your photos to a supported format"
-                    : "Tap to take a photo or choose from library"}
+                    : "Tap to take a photo, choose from library, or drag & drop"}
                 </span>
               </Button>
 

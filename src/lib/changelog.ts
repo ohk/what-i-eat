@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 9;
+const MINOR = 10;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,14 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.10",
+    date: "2026-07-02",
+    changes: [
+      "Uploading a meal or InBody photo on mobile now lets you choose between the camera and your photo library instead of jumping straight to the camera.",
+      "You can now drag & drop photos directly onto the upload area on desktop.",
+    ],
+  },
   {
     version: "0.9",
     date: "2026-07-02",
