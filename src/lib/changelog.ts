@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 1;
+const MINOR = 2;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,14 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.2",
+    date: "2026-07-02",
+    changes: [
+      "Added a Body fat % field to InBody entries and AI scan extraction.",
+      "Body fat % is now derived from fat mass and weight when not recorded directly, so it shows up consistently across the list, progress, and trends.",
+    ],
+  },
   {
     version: "0.1",
     date: "2026-07-02",

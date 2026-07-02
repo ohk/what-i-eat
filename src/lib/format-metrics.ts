@@ -13,6 +13,18 @@ export function formatPercent(
   return `${value.toFixed(digits)}%`;
 }
 
+export function resolveBodyFatPercent(
+  percent: number | null | undefined,
+  fatMassKg: number | null | undefined,
+  weightKg: number | null | undefined,
+): number | null {
+  if (percent != null) return percent;
+  if (fatMassKg != null && weightKg != null && weightKg > 0) {
+    return (fatMassKg / weightKg) * 100;
+  }
+  return null;
+}
+
 export function formatDelta(
   value: number | null | undefined,
   unit: "kg" | "lb" | "percent" | "score",

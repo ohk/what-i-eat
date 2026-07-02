@@ -46,10 +46,20 @@ function toSnapshot(row: {
   };
 }
 
+function resolveBodyFatPercent(snapshot: InBodySnapshot): number | null {
+  if (snapshot.body_fat_percent != null) return snapshot.body_fat_percent;
+  if (snapshot.body_fat_mass_kg != null && snapshot.weight_kg > 0) {
+    return (snapshot.body_fat_mass_kg / snapshot.weight_kg) * 100;
+  }
+  return null;
+}
+
 function delta(
   latest: InBodySnapshot,
   baseline: InBodySnapshot,
 ): InBodyDelta {
+  const latestFatPercent = resolveBodyFatPercent(latest);
+  const baselineFatPercent = resolveBodyFatPercent(baseline);
   return {
     weight_kg: latest.weight_kg - baseline.weight_kg,
     skeletal_muscle_mass_kg:
@@ -58,8 +68,8 @@ function delta(
         ? latest.skeletal_muscle_mass_kg - baseline.skeletal_muscle_mass_kg
         : null,
     body_fat_percent:
-      latest.body_fat_percent != null && baseline.body_fat_percent != null
-        ? latest.body_fat_percent - baseline.body_fat_percent
+      latestFatPercent != null && baselineFatPercent != null
+        ? latestFatPercent - baselineFatPercent
         : null,
     body_fat_mass_kg:
       latest.body_fat_mass_kg != null && baseline.body_fat_mass_kg != null

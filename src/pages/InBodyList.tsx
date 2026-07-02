@@ -12,7 +12,11 @@ import {
   listInBodyResults,
   type InBodyResult,
 } from "@/lib/api";
-import { formatPercent, formatWeightForSystem } from "@/lib/format-metrics";
+import {
+  formatPercent,
+  formatWeightForSystem,
+  resolveBodyFatPercent,
+} from "@/lib/format-metrics";
 import { useUnitSystem } from "@/components/UnitToggle";
 
 export function InBodyListPage() {
@@ -115,7 +119,16 @@ export function InBodyListPage() {
                   </p>
                 </div>
                 <div className="text-right text-sm text-muted-foreground">
-                  <p>{formatPercent(row.body_fat_percent)} fat</p>
+                  <p>
+                    {formatPercent(
+                      resolveBodyFatPercent(
+                        row.body_fat_percent,
+                        row.body_fat_mass_kg,
+                        row.weight_kg,
+                      ),
+                    )}{" "}
+                    fat
+                  </p>
                   <p>
                     {formatWeightForSystem(row.skeletal_muscle_mass_kg, unitSystem, 1)}{" "}
                     muscle

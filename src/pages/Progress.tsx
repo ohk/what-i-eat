@@ -13,7 +13,13 @@ import {
   type AnalyticsSummary,
   type SyncedAnalytics,
 } from "@/lib/api";
-import { formatDelta, formatMassDelta, formatPercent, formatWeightForSystem } from "@/lib/format-metrics";
+import {
+  formatDelta,
+  formatMassDelta,
+  formatPercent,
+  formatWeightForSystem,
+  resolveBodyFatPercent,
+} from "@/lib/format-metrics";
 import { useUnitSystem } from "@/components/UnitToggle";
 import type { UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -142,7 +148,13 @@ function ProgressSummary({
                 <div className="rounded-xl bg-muted/70 px-2 py-3">
                   <p className="text-xs text-muted-foreground">Fat</p>
                   <p className="mt-1 text-sm font-bold">
-                    {formatPercent(data.inbody.latest.body_fat_percent)}
+                    {formatPercent(
+                      resolveBodyFatPercent(
+                        data.inbody.latest.body_fat_percent,
+                        data.inbody.latest.body_fat_mass_kg,
+                        data.inbody.latest.weight_kg,
+                      ),
+                    )}
                   </p>
                 </div>
                 <div className="rounded-xl bg-muted/70 px-2 py-3">
@@ -208,7 +220,13 @@ function ProgressSummary({
                       </span>
                       <span className="text-muted-foreground">
                         {formatWeightForSystem(scan.weight_kg, unitSystem, 1)} ·{" "}
-                        {formatPercent(scan.body_fat_percent)}
+                        {formatPercent(
+                          resolveBodyFatPercent(
+                            scan.body_fat_percent,
+                            scan.body_fat_mass_kg,
+                            scan.weight_kg,
+                          ),
+                        )}
                       </span>
                     </div>
                   ))}

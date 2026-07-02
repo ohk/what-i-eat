@@ -8,7 +8,13 @@ import {
   type AnalyticsSummary,
 } from "@/lib/api";
 import { useUnitSystem } from "@/components/UnitToggle";
-import { formatDelta, formatMassDelta, formatPercent, formatWeightForSystem } from "@/lib/format-metrics";
+import {
+  formatDelta,
+  formatMassDelta,
+  formatPercent,
+  formatWeightForSystem,
+  resolveBodyFatPercent,
+} from "@/lib/format-metrics";
 import type { UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -119,7 +125,13 @@ export function CoreMetricsBar() {
           />
           <MetricTile
             label="Body fat"
-            value={formatPercent(latest.body_fat_percent)}
+            value={formatPercent(
+              resolveBodyFatPercent(
+                latest.body_fat_percent,
+                latest.body_fat_mass_kg,
+                latest.weight_kg,
+              ),
+            )}
             deltaKg={delta?.body_fat_percent}
             unitSystem={unitSystem}
             invertGood

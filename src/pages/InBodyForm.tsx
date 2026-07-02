@@ -54,7 +54,13 @@ type MassKey =
   | "segmentalRightLeg"
   | "segmentalLeftLeg";
 
-type FieldKey = MassKey | "visceralFat" | "inbodyScore" | "bmi" | "ecwTbw";
+type FieldKey =
+  | MassKey
+  | "bodyFatPercent"
+  | "visceralFat"
+  | "inbodyScore"
+  | "bmi"
+  | "ecwTbw";
 
 const EMPTY_MASS: Record<MassKey, number | null> = {
   weight: null,
@@ -149,6 +155,7 @@ export function InBodyFormPage() {
   const [weight, setWeight] = useState("");
   const [skeletalMuscle, setSkeletalMuscle] = useState("");
   const [bodyFatMass, setBodyFatMass] = useState("");
+  const [bodyFatPercent, setBodyFatPercent] = useState("");
   const [intracellularWater, setIntracellularWater] = useState("");
   const [extracellularWater, setExtracellularWater] = useState("");
   const [dryLeanMass, setDryLeanMass] = useState("");
@@ -210,6 +217,9 @@ export function InBodyFormPage() {
           segmentalRightLeg: row.segmental_lean_right_leg_kg,
           segmentalLeftLeg: row.segmental_lean_left_leg_kg,
         });
+        setBodyFatPercent(
+          row.body_fat_percent != null ? String(row.body_fat_percent) : "",
+        );
         setVisceralFat(
           row.visceral_fat_level != null ? String(row.visceral_fat_level) : "",
         );
@@ -293,6 +303,10 @@ export function InBodyFormPage() {
     applyKgField(matched, "segmentalTrunk", kg.segmental_lean_trunk_kg);
     applyKgField(matched, "segmentalRightLeg", kg.segmental_lean_right_leg_kg);
     applyKgField(matched, "segmentalLeftLeg", kg.segmental_lean_left_leg_kg);
+    if (us.body_fat_percent != null) {
+      setBodyFatPercent(String(us.body_fat_percent));
+      matched.add("bodyFatPercent");
+    }
     if (us.visceral_fat_level != null) {
       setVisceralFat(String(us.visceral_fat_level));
       matched.add("visceralFat");
@@ -363,6 +377,7 @@ export function InBodyFormPage() {
       weight_kg: weightKg,
       skeletal_muscle_mass_kg: canonicalKg.skeletalMuscle,
       body_fat_mass_kg: canonicalKg.bodyFatMass,
+      body_fat_percent: parseNumber(bodyFatPercent),
       visceral_fat_level: parseNumber(visceralFat),
       inbody_score: parseNumber(inbodyScore),
       bmi: parseNumber(bmi),
@@ -475,6 +490,9 @@ export function InBodyFormPage() {
                       )}
                       {extraction.us.body_fat_mass_lb != null && (
                         <li>Fat mass: {extraction.us.body_fat_mass_lb} lb</li>
+                      )}
+                      {extraction.us.body_fat_percent != null && (
+                        <li>Body fat: {extraction.us.body_fat_percent}%</li>
                       )}
                       {extraction.us.intracellular_water_lb != null && (
                         <li>ICW: {extraction.us.intracellular_water_lb} lb</li>
@@ -591,6 +609,21 @@ export function InBodyFormPage() {
                 onChange={(v) => updateMass("bodyFatMass", v)}
                 alternateKg={canonicalKg.bodyFatMass}
                 aiMatched={aiFields.has("bodyFatMass")}
+              />
+              <MetricInput
+                id="bfp"
+                label="Body fat"
+                unit="%"
+                value={bodyFatPercent}
+                onChange={(v) => {
+                  setBodyFatPercent(v);
+                  setAiFields((prev) => {
+                    const next = new Set(prev);
+                    next.delete("bodyFatPercent");
+                    return next;
+                  });
+                }}
+                aiMatched={aiFields.has("bodyFatPercent")}
               />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
