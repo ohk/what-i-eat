@@ -74,13 +74,20 @@ export function parseExifDateTimeOriginal(buffer: ArrayBuffer): string | null {
   return null;
 }
 
-export async function readPhotoTakenAt(file: File): Promise<string> {
+/**
+ * Returns the photo's EXIF "date taken" as an ISO string, or `null` when the
+ * file has no readable EXIF timestamp (e.g. non-JPEG or stripped metadata).
+ */
+export async function readPhotoExifTakenAt(file: File): Promise<string | null> {
   try {
     const buffer = await file.slice(0, 128 * 1024).arrayBuffer();
-    const exif = parseExifDateTimeOriginal(buffer);
-    if (exif) return exif;
+    return parseExifDateTimeOriginal(buffer);
   } catch {
-    // fall through
+    return null;
   }
-  return new Date().toISOString();
+}
+
+export async function readPhotoTakenAt(file: File): Promise<string> {
+  const exif = await readPhotoExifTakenAt(file);
+  return exif ?? new Date().toISOString();
 }

@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 10;
+const MINOR = 11;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.11",
+    date: "2026-07-02",
+    changes: [
+      "New meals now auto-fill the date & time from the photo's capture time (from EXIF), unless you set it yourself.",
+    ],
+  },
   {
     version: "0.10",
     date: "2026-07-02",

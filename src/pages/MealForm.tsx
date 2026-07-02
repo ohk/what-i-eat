@@ -34,7 +34,7 @@ import {
   updateMeal,
   updatePhoto,
 } from "@/lib/api";
-import { readPhotoTakenAt } from "@/lib/exif";
+import { readPhotoExifTakenAt } from "@/lib/exif";
 import { prepareImageForUpload } from "@/lib/image-upload";
 
 interface PendingPhoto {
@@ -57,6 +57,8 @@ export function MealFormPage() {
   const [date, setDate] = useState(() => new Date());
   const [time, setTime] = useState(() => format(new Date(), "HH:mm"));
   const [adjustDateTime, setAdjustDateTime] = useState(false);
+  const [dateTimeTouched, setDateTimeTouched] = useState(false);
+  const [dateFromPhoto, setDateFromPhoto] = useState(false);
   const [mealType, setMealType] = useState("Breakfast");
   const [userNotes, setUserNotes] = useState("");
   const [existingPhotos, setExistingPhotos] = useState<
@@ -106,6 +108,8 @@ export function MealFormPage() {
     const now = new Date();
     setDate(now);
     setTime(format(now, "HH:mm"));
+    setDateTimeTouched(true);
+    setDateFromPhoto(false);
   }
 
   function eatenAtLabel(): string {
@@ -119,10 +123,15 @@ export function MealFormPage() {
     setPreparing(true);
     setError(null);
     const next: PendingPhoto[] = [];
+    let earliestExif: string | null = null;
     try {
       for (const file of Array.from(files)) {
         // Read EXIF from the original before conversion strips metadata.
-        const takenAt = await readPhotoTakenAt(file);
+        const exif = await readPhotoExifTakenAt(file);
+        if (exif && (!earliestExif || exif < earliestExif)) {
+          earliestExif = exif;
+        }
+        const takenAt = exif ?? new Date().toISOString();
         let prepared: File;
         try {
           prepared = await prepareImageForUpload(file);
@@ -141,6 +150,14 @@ export function MealFormPage() {
         });
       }
       setPendingPhotos((prev) => [...prev, ...next]);
+      // For a new meal, default the date & time to when the photo was taken,
+      // unless the user has already picked a date/time themselves.
+      if (!isEdit && !dateTimeTouched && earliestExif) {
+        const taken = parseISO(earliestExif);
+        setDate(taken);
+        setTime(format(taken, "HH:mm"));
+        setDateFromPhoto(true);
+      }
     } finally {
       setPreparing(false);
     }
@@ -275,7 +292,14 @@ export function MealFormPage() {
             <div className="p-4">
               {!adjustDateTime ? (
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-base font-medium">{eatenAtLabel()}</p>
+                  <div>
+                    <p className="text-base font-medium">{eatenAtLabel()}</p>
+                    {dateFromPhoto && (
+                      <p className="text-xs text-muted-foreground">
+                        Set from photo
+                      </p>
+                    )}
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"
@@ -305,7 +329,12 @@ export function MealFormPage() {
                   <Calendar
                     mode="single"
                     selected={date}
-                    onSelect={(d) => d && setDate(d)}
+                    onSelect={(d) => {
+                      if (!d) return;
+                      setDate(d);
+                      setDateTimeTouched(true);
+                      setDateFromPhoto(false);
+                    }}
                     className="mx-auto w-full"
                   />
                   <div className="border-t border-border/60 pt-4">
@@ -319,7 +348,11 @@ export function MealFormPage() {
                       id="time"
                       type="time"
                       value={time}
-                      onChange={(e) => setTime(e.target.value)}
+                      onChange={(e) => {
+                        setTime(e.target.value);
+                        setDateTimeTouched(true);
+                        setDateFromPhoto(false);
+                      }}
                       className="mt-2 rounded-xl border-0 bg-muted"
                     />
                   </div>
