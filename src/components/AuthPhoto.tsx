@@ -6,6 +6,8 @@ interface AuthPhotoProps {
   id: string;
   alt?: string;
   className?: string;
+  /** Class applied to the loading placeholder (e.g. to reserve space). */
+  loadingClassName?: string;
   rotation?: number;
   onClick?: (e: React.MouseEvent) => void;
 }
@@ -14,6 +16,7 @@ export function AuthPhoto({
   id,
   alt = "",
   className,
+  loadingClassName,
   rotation = 0,
   onClick,
 }: AuthPhotoProps) {
@@ -50,7 +53,10 @@ export function AuthPhoto({
 
   if (!src) {
     return (
-      <div className={cn("animate-pulse bg-muted", className)} aria-hidden />
+      <div
+        className={cn("animate-pulse bg-muted", loadingClassName ?? className)}
+        aria-hidden
+      />
     );
   }
 

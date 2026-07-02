@@ -1,5 +1,11 @@
 import { RotateCw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { fetchAuthPhotoBlob } from "@/components/AuthPhoto";
 import { Button } from "@/components/ui/button";
@@ -40,9 +46,38 @@ function PhotoSlide({
   alt: string;
   rotation: number;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // For 90°/270° we swap the box the image is fit into, so that after the
+  // CSS rotation its bounding box exactly matches the container (no crop,
+  // no wasted letterboxing).
   const isSide = rotation % 180 !== 0;
+  const imgStyle: React.CSSProperties = {
+    transform: `rotate(${rotation}deg)`,
+    ...(size
+      ? {
+          width: isSide ? size.h : size.w,
+          height: isSide ? size.w : size.h,
+        }
+      : { maxWidth: "100%", maxHeight: "100%" }),
+  };
+
   return (
-    <div className="flex h-full w-full items-center justify-center">
+    <div
+      ref={containerRef}
+      className="flex h-full w-full items-center justify-center"
+    >
       <TransformWrapper
         initialScale={1}
         minScale={1}
@@ -59,11 +94,7 @@ function PhotoSlide({
             src={src}
             alt={alt}
             className="object-contain transition-transform duration-200"
-            style={{
-              transform: `rotate(${rotation}deg)`,
-              maxWidth: isSide ? "100dvh" : "100vw",
-              maxHeight: isSide ? "100vw" : "100dvh",
-            }}
+            style={imgStyle}
             draggable={false}
           />
         </TransformComponent>

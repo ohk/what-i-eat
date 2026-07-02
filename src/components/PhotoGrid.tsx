@@ -28,7 +28,8 @@ export function PhotoGrid({ photos, onPhotoClick, className }: PhotoGridProps) {
         <AuthPhoto
           id={photos[0].id}
           rotation={photos[0].rotation ?? 0}
-          className="aspect-[16/10] w-full object-cover"
+          className="h-auto max-h-[70vh] w-full object-contain"
+          loadingClassName="aspect-[16/10] w-full"
         />
       </button>
     );
