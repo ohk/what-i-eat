@@ -9,7 +9,6 @@ import {
   YAxis,
 } from "recharts";
 import type { InBodySnapshot } from "@/lib/api";
-import { resolveBodyFatPercent } from "@/lib/format-metrics";
 import { kgToLb, massUnitLabel, type UnitSystem } from "@/lib/units";
 import { AXIS_TICK, CHART_COLORS, TOOLTIP_STYLE } from "./theme";
 import { ChartCard } from "./ChartCard";
@@ -32,15 +31,8 @@ export function InBodyTrendChart({
   const data = history.map((s) => ({
     label: format(parseISO(s.measured_at), "MMM d"),
     weight: toDisplay(s.weight_kg),
+    fat: toDisplay(s.body_fat_mass_kg),
     muscle: toDisplay(s.skeletal_muscle_mass_kg),
-    fat: (() => {
-      const pct = resolveBodyFatPercent(
-        s.body_fat_percent,
-        s.body_fat_mass_kg,
-        s.weight_kg,
-      );
-      return pct == null ? null : round1(pct);
-    })(),
   }));
 
   return (
@@ -49,33 +41,21 @@ export function InBodyTrendChart({
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} vertical={false} />
         <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} />
         <YAxis
-          yAxisId="mass"
           tick={AXIS_TICK}
           tickLine={false}
           axisLine={false}
           width={36}
-        />
-        <YAxis
-          yAxisId="pct"
-          orientation="right"
-          tick={AXIS_TICK}
-          tickLine={false}
-          axisLine={false}
-          width={32}
-          unit="%"
+          unit={` ${unit}`}
         />
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
-          formatter={(value, name) => {
-            if (value == null) return ["—", name];
-            return name === "Body fat"
-              ? [`${value}%`, name]
-              : [`${value} ${unit}`, name];
-          }}
+          formatter={(value, name) => [
+            value == null ? "—" : `${value} ${unit}`,
+            name,
+          ]}
         />
         <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} />
         <Line
-          yAxisId="mass"
           type="monotone"
           dataKey="weight"
           name="Weight"
@@ -85,21 +65,19 @@ export function InBodyTrendChart({
           connectNulls
         />
         <Line
-          yAxisId="mass"
           type="monotone"
-          dataKey="muscle"
-          name="Muscle"
-          stroke={CHART_COLORS.veggie}
+          dataKey="fat"
+          name="Fat mass"
+          stroke={CHART_COLORS.protein}
           strokeWidth={2}
           dot={{ r: 2 }}
           connectNulls
         />
         <Line
-          yAxisId="pct"
           type="monotone"
-          dataKey="fat"
-          name="Body fat"
-          stroke={CHART_COLORS.protein}
+          dataKey="muscle"
+          name="Muscle mass"
+          stroke={CHART_COLORS.veggie}
           strokeWidth={2}
           dot={{ r: 2 }}
           connectNulls
