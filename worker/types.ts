@@ -8,6 +8,9 @@ export interface Env {
   DIETITIAN_ACCESS_KEY: string;
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 export interface MealEntry {
@@ -70,6 +73,12 @@ export interface MacroTrendPoint {
   count: number;
 }
 
+export interface KcalTrendPoint {
+  date: string;
+  kcal: number;
+  count: number;
+}
+
 export interface MealAnalytics {
   total: number;
   with_photos: number;
@@ -77,6 +86,7 @@ export interface MealAnalytics {
   avg_per_day: number;
   by_type: Record<string, number>;
   macro_trend: MacroTrendPoint[];
+  kcal_trend: KcalTrendPoint[];
 }
 
 export interface InBodySnapshot {

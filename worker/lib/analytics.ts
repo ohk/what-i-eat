@@ -3,6 +3,7 @@ import type {
   AnalyticsSummary,
   InBodyDelta,
   InBodySnapshot,
+  KcalTrendPoint,
   MacroTrendPoint,
   MealAnalytics,
 } from "../types";
@@ -153,6 +154,34 @@ function buildMacroTrend(
     }));
 }
 
+function buildKcalTrend(
+  rows: { eaten_at: string; ai_analysis: string | null }[],
+): KcalTrendPoint[] {
+  const byDay = new Map<string, { kcal: number; count: number }>();
+
+  for (const meal of rows) {
+    if (!meal.ai_analysis) continue;
+    let parsed: { calories_kcal?: number };
+    try {
+      parsed = JSON.parse(meal.ai_analysis);
+    } catch {
+      continue;
+    }
+    const kcal = Number(parsed.calories_kcal);
+    if (!Number.isFinite(kcal) || kcal <= 0) continue;
+
+    const day = meal.eaten_at.slice(0, 10);
+    const entry = byDay.get(day) ?? { kcal: 0, count: 0 };
+    entry.kcal += kcal;
+    entry.count += 1;
+    byDay.set(day, entry);
+  }
+
+  return [...byDay.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([date, v]) => ({ date, kcal: Math.round(v.kcal), count: v.count }));
+}
+
 async function mealAnalytics(
   db: D1Database,
   start: string,
@@ -212,6 +241,7 @@ async function mealAnalytics(
     avg_per_day: total > 0 ? Math.round((total / spanDays) * 10) / 10 : 0,
     by_type: byType,
     macro_trend: buildMacroTrend(rows),
+    kcal_trend: buildKcalTrend(rows),
   };
 }
 

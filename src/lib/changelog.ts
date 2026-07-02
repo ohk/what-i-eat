@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 8;
+const MINOR = 9;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,20 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.9",
+    date: "2026-07-02",
+    changes: [
+      "Search your meal history and filter by meal type or date range.",
+      "AI meal analysis now estimates calories and grams of carbs, protein, and fat.",
+      "Added a calories-vs-weight chart on the Progress page.",
+      "Track water intake with quick-add buttons on each day, plus a daily intake chart.",
+      "Comment threads on each meal so the owner and dietitian can discuss it.",
+      "Export your data as a full JSON backup or per-table CSV files from the new Settings page.",
+      "Install the app to your home screen (PWA) and opt in to meal reminder notifications.",
+      "New Weekly report page with meal, hydration, and body-weight summaries plus an AI-written recap.",
+    ],
+  },
   {
     version: "0.8",
     date: "2026-07-02",

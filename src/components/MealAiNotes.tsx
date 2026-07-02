@@ -89,7 +89,24 @@ export function MealAiNotes({
             Balance {analysis.balance_score}/5
           </span>
         )}
+        {typeof analysis.calories_kcal === "number" &&
+          analysis.calories_kcal > 0 && (
+            <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600">
+              ~{analysis.calories_kcal} kcal
+            </span>
+          )}
       </div>
+
+      {analysis.macros_grams &&
+        (analysis.macros_grams.carb > 0 ||
+          analysis.macros_grams.protein > 0 ||
+          analysis.macros_grams.fat > 0) && (
+          <p className="text-xs text-muted-foreground">
+            Est. grams · Carbs {Math.round(analysis.macros_grams.carb)}g ·
+            Protein {Math.round(analysis.macros_grams.protein)}g · Fat{" "}
+            {Math.round(analysis.macros_grams.fat)}g
+          </p>
+        )}
 
       {(analysis.macros.carb > 0 ||
         analysis.macros.protein > 0 ||

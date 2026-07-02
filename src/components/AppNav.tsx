@@ -1,4 +1,10 @@
-import { Activity, LineChart, UtensilsCrossed } from "lucide-react";
+import {
+  Activity,
+  CalendarRange,
+  LineChart,
+  Settings,
+  UtensilsCrossed,
+} from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
@@ -6,6 +12,8 @@ const tabs = [
   { to: "/meals", label: "Meals", icon: UtensilsCrossed },
   { to: "/inbody", label: "InBody", icon: Activity },
   { to: "/progress", label: "Progress", icon: LineChart },
+  { to: "/report", label: "Report", icon: CalendarRange },
+  { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 export function AppNav() {

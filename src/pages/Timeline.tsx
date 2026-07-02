@@ -1,14 +1,16 @@
 import { format, parseISO } from "date-fns";
-import { Plus, Sparkles } from "lucide-react";
+import { Plus, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { CoreMetricsBar } from "@/components/CoreMetricsBar";
 import { MealAiNotes } from "@/components/MealAiNotes";
+import { MealComments } from "@/components/MealComments";
 import { PhotoGrid } from "@/components/PhotoGrid";
 import { PhotoViewer, type PhotoViewerItem } from "@/components/PhotoViewer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -19,8 +21,12 @@ import {
   parseMealAnalysis,
   updateMeal,
   type Meal,
+  type MealFilters,
 } from "@/lib/api";
 import { groupMealsByDay } from "@/lib/group-meals";
+import { PRESET_MEAL_TYPES } from "@/lib/meal-types";
+import { WaterDayTotal } from "@/components/WaterDayTotal";
+import { cn } from "@/lib/utils";
 
 function MealRow({
   meal,
@@ -116,6 +122,94 @@ function MealRow({
           </p>
         )
       )}
+
+      <div onClick={(e) => e.stopPropagation()}>
+        <MealComments mealId={meal.id} role={role} />
+      </div>
+    </div>
+  );
+}
+
+const MEAL_TYPE_FILTERS = [...PRESET_MEAL_TYPES] as const;
+
+function MealFilterBar({
+  filters,
+  onChange,
+}: {
+  filters: MealFilters;
+  onChange: (next: MealFilters) => void;
+}) {
+  const hasActive = Boolean(
+    filters.q || filters.meal_type || filters.from || filters.to,
+  );
+
+  return (
+    <div className="mb-4 space-y-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={filters.q ?? ""}
+          onChange={(e) => onChange({ ...filters, q: e.target.value })}
+          placeholder="Search notes and AI analysis"
+          className="rounded-full border-0 bg-muted pl-9"
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {MEAL_TYPE_FILTERS.map((type) => {
+          const active = filters.meal_type === type;
+          return (
+            <button
+              key={type}
+              type="button"
+              onClick={() =>
+                onChange({ ...filters, meal_type: active ? undefined : type })
+              }
+              className={cn(
+                "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                active
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-foreground hover:bg-muted/80",
+              )}
+            >
+              {type}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          From
+          <Input
+            type="date"
+            value={filters.from ?? ""}
+            onChange={(e) =>
+              onChange({ ...filters, from: e.target.value || undefined })
+            }
+            className="h-8 w-auto rounded-lg border-0 bg-muted px-2 text-xs"
+          />
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          To
+          <Input
+            type="date"
+            value={filters.to ?? ""}
+            onChange={(e) =>
+              onChange({ ...filters, to: e.target.value || undefined })
+            }
+            className="h-8 w-auto rounded-lg border-0 bg-muted px-2 text-xs"
+          />
+        </label>
+        {hasActive && (
+          <button
+            type="button"
+            onClick={() => onChange({})}
+            className="flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+            Clear
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -129,6 +223,7 @@ export function TimelinePage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<MealFilters>({});
   const [viewer, setViewer] = useState<{
     photos: PhotoViewerItem[];
     index: number;
@@ -139,18 +234,25 @@ export function TimelinePage() {
       navigate("/");
       return;
     }
-    listMeals()
-      .then((data) => {
-        setMeals(data);
-        setDraftNotes(
-          Object.fromEntries(
-            data.map((m) => [m.id, m.dietitian_notes ?? ""]),
-          ),
-        );
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [role, navigate]);
+    const query: MealFilters = {
+      q: filters.q,
+      meal_type: filters.meal_type,
+      from: filters.from ? `${filters.from}T00:00:00` : undefined,
+      to: filters.to ? `${filters.to}T23:59:59.999` : undefined,
+    };
+    const handle = setTimeout(() => {
+      listMeals(query)
+        .then((data) => {
+          setMeals(data);
+          setDraftNotes(
+            Object.fromEntries(data.map((m) => [m.id, m.dietitian_notes ?? ""])),
+          );
+        })
+        .catch((e) => setError(e.message))
+        .finally(() => setLoading(false));
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [role, navigate, filters]);
 
   const grouped = groupMealsByDay(meals);
 
@@ -239,16 +341,21 @@ export function TimelinePage() {
           <CoreMetricsBar />
         </div>
 
+        <MealFilterBar filters={filters} onChange={setFilters} />
+
         {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
 
         {grouped.length === 0 ? (
           <p className="py-12 text-center text-muted-foreground">
-            No meals logged yet.
+            No meals match your filters.
           </p>
         ) : (
           grouped.map((day) => (
             <section key={day.day} className="mb-8">
-              <h2 className="day-header mb-4 px-1">{day.label}</h2>
+              <div className="mb-4 flex items-center justify-between gap-3 px-1">
+                <h2 className="day-header">{day.label}</h2>
+                <WaterDayTotal day={day.day} role={role!} />
+              </div>
               {day.sections.map((section) => (
                 <InsetSection key={section.sectionKey} label={section.label}>
                   {section.meals.map((meal) => (

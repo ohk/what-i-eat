@@ -24,10 +24,13 @@ import {
 import { useUnitSystem } from "@/components/UnitToggle";
 import type { UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
+import { CaloriesTrendChart } from "@/components/charts/CaloriesTrendChart";
 import { InBodyTrendChart } from "@/components/charts/InBodyTrendChart";
 import { MacroTrendChart } from "@/components/charts/MacroTrendChart";
 import { MealTypeChart } from "@/components/charts/MealTypeChart";
 import { SegmentalLeanChart } from "@/components/charts/SegmentalLeanChart";
+import { WaterTrendChart } from "@/components/charts/WaterTrendChart";
+import { getWaterTrend, type WaterTrendPoint } from "@/lib/api";
 
 const periods: { id: AnalyticsPeriod; label: string }[] = [
   { id: "week", label: "Last week" },
@@ -70,10 +73,12 @@ function DeltaPill({
 function ProgressSummary({
   data,
   fullHistory,
+  waterTrend,
   unitSystem,
 }: {
   data: AnalyticsSummary;
   fullHistory: InBodySnapshot[];
+  waterTrend: WaterTrendPoint[];
   unitSystem: UnitSystem;
 }) {
   const mealTypes = Object.entries(data.meals.by_type).sort(
@@ -112,6 +117,26 @@ function ProgressSummary({
         <InsetSection label="Macro balance">
           <div className="px-2 py-2">
             <MacroTrendChart trend={data.meals.macro_trend} />
+          </div>
+        </InsetSection>
+      )}
+
+      {data.meals.kcal_trend.length > 0 && (
+        <InsetSection label="Calories vs weight">
+          <div className="px-2 py-2">
+            <CaloriesTrendChart
+              kcalTrend={data.meals.kcal_trend}
+              history={fullHistory}
+              unitSystem={unitSystem}
+            />
+          </div>
+        </InsetSection>
+      )}
+
+      {waterTrend.length > 0 && (
+        <InsetSection label="Water intake">
+          <div className="px-2 py-2">
+            <WaterTrendChart trend={waterTrend} />
           </div>
         </InsetSection>
       )}
@@ -259,6 +284,7 @@ export function ProgressPage() {
   const unitSystem = useUnitSystem();
   const [period, setPeriod] = useState<AnalyticsPeriod>("week");
   const [synced, setSynced] = useState<SyncedAnalytics | null>(null);
+  const [waterTrend, setWaterTrend] = useState<WaterTrendPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,8 +293,11 @@ export function ProgressPage() {
       navigate("/");
       return;
     }
-    getSyncedAnalytics()
-      .then(setSynced)
+    Promise.all([getSyncedAnalytics(), getWaterTrend()])
+      .then(([summary, water]) => {
+        setSynced(summary);
+        setWaterTrend(water);
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [role, navigate]);
@@ -326,6 +355,7 @@ export function ProgressPage() {
         <ProgressSummary
           data={data}
           fullHistory={synced?.all.inbody.history ?? []}
+          waterTrend={waterTrend}
           unitSystem={unitSystem}
         />
       ) : (

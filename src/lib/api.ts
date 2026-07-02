@@ -29,6 +29,8 @@ export interface MealAiAnalysis {
   items: string[];
   plate: { veggie: number; protein: number; grain: number; other: number };
   macros: { carb: number; protein: number; fat: number };
+  macros_grams?: { carb: number; protein: number; fat: number };
+  calories_kcal?: number;
   dominant_macro: "carb" | "protein" | "fat";
   balance: string;
   balance_score: number;
@@ -122,8 +124,21 @@ export async function whoami(): Promise<{ role: Role }> {
   return apiFetch("/api/meals/whoami");
 }
 
-export async function listMeals(): Promise<Meal[]> {
-  return apiFetch("/api/meals");
+export interface MealFilters {
+  q?: string;
+  meal_type?: string;
+  from?: string;
+  to?: string;
+}
+
+export async function listMeals(filters: MealFilters = {}): Promise<Meal[]> {
+  const params = new URLSearchParams();
+  if (filters.q?.trim()) params.set("q", filters.q.trim());
+  if (filters.meal_type?.trim()) params.set("meal_type", filters.meal_type.trim());
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  const qs = params.toString();
+  return apiFetch(`/api/meals${qs ? `?${qs}` : ""}`);
 }
 
 export async function getMeal(id: string): Promise<Meal> {
@@ -318,6 +333,12 @@ export interface MacroTrendPoint {
   count: number;
 }
 
+export interface KcalTrendPoint {
+  date: string;
+  kcal: number;
+  count: number;
+}
+
 export interface MealAnalytics {
   total: number;
   with_photos: number;
@@ -325,6 +346,7 @@ export interface MealAnalytics {
   avg_per_day: number;
   by_type: Record<string, number>;
   macro_trend: MacroTrendPoint[];
+  kcal_trend: KcalTrendPoint[];
 }
 
 export interface InBodySnapshot {
@@ -458,4 +480,144 @@ export async function getAnalytics(
 
 export async function getSyncedAnalytics(): Promise<SyncedAnalytics> {
   return apiFetch("/api/analytics/sync");
+}
+
+export interface WaterTrendPoint {
+  date: string;
+  total_ml: number;
+}
+
+export async function getWaterTrend(): Promise<WaterTrendPoint[]> {
+  return apiFetch("/api/water/trend");
+}
+
+export async function getWaterDayTotal(
+  date: string,
+): Promise<{ date: string; total_ml: number }> {
+  return apiFetch(`/api/water/day?date=${encodeURIComponent(date)}`);
+}
+
+export async function addWater(
+  amount_ml: number,
+  logged_at?: string,
+): Promise<{ date: string; total_ml: number }> {
+  return apiFetch("/api/water", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount_ml, logged_at }),
+  });
+}
+
+export interface MealComment {
+  id: string;
+  meal_entry_id: string;
+  author_role: Role;
+  body: string;
+  created_at: string;
+}
+
+export async function listComments(mealId: string): Promise<MealComment[]> {
+  return apiFetch(`/api/meals/${mealId}/comments`);
+}
+
+export async function addComment(
+  mealId: string,
+  body: string,
+): Promise<MealComment> {
+  return apiFetch(`/api/meals/${mealId}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function deleteComment(id: string): Promise<void> {
+  await apiFetch(`/api/comments/${id}`, { method: "DELETE" });
+}
+
+export interface WeeklyReport {
+  start: string;
+  end: string;
+  meals: {
+    total: number;
+    active_days: number;
+    by_type: Record<string, number>;
+    avg_balance: number | null;
+    avg_kcal_per_day: number | null;
+    macro_avg: { carb: number; protein: number; fat: number } | null;
+  };
+  water: {
+    total_ml: number;
+    avg_ml_per_day: number;
+  };
+  weight: {
+    start_kg: number | null;
+    end_kg: number | null;
+    delta_kg: number | null;
+  };
+  narrative: string | null;
+}
+
+export async function getWeeklyReport(start?: string): Promise<WeeklyReport> {
+  const qs = start ? `?start=${encodeURIComponent(start)}` : "";
+  return apiFetch(`/api/reports/weekly${qs}`);
+}
+
+export function pushPublicKey(): Promise<{ enabled: boolean; publicKey: string | null }> {
+  return apiFetch("/api/push/public-key");
+}
+
+export async function subscribePush(
+  subscription: PushSubscriptionJSON,
+  reminderTimes: string[],
+): Promise<{ ok: boolean }> {
+  return apiFetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription, reminder_times: reminderTimes }),
+  });
+}
+
+export async function unsubscribePush(endpoint: string): Promise<{ ok: boolean }> {
+  return apiFetch("/api/push/unsubscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint }),
+  });
+}
+
+export function exportUrl(format: "json" | "csv", table?: string): string {
+  const params = new URLSearchParams({ format });
+  if (table) params.set("table", table);
+  return `/api/export?${params.toString()}`;
+}
+
+export async function downloadExport(
+  format: "json" | "csv",
+  table?: string,
+): Promise<void> {
+  const key = getAccessKey();
+  if (!key) throw new Error("Not authenticated");
+  const res = await fetch(exportUrl(format, table), {
+    headers: { "X-Access-Key": key },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      typeof body.error === "string" ? body.error : "Export failed",
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.download =
+    format === "json"
+      ? `what-i-eat-export-${stamp}.json`
+      : `what-i-eat-${table ?? "meals"}-${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

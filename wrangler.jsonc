@@ -28,13 +28,14 @@
 		{
 			"binding": "PHOTOS",
 			"bucket_name": "meal-photos"
-		},
-		{
-			"bucket_name": "meal-photos",
-			"binding": "meal_photos"
 		}
 	],
 	"ai": {
 		"binding": "AI"
+	},
+	"triggers": {
+		"crons": [
+			"0 * * * *"
+		]
 	}
 }

@@ -1,10 +1,51 @@
 import type { MealEntry, MealPhoto, MealWithPhotos } from "../types";
 
-export async function listMeals(db: D1Database): Promise<MealWithPhotos[]> {
+export interface MealFilters {
+  q?: string;
+  meal_type?: string;
+  from?: string;
+  to?: string;
+}
+
+export async function listMeals(
+  db: D1Database,
+  filters: MealFilters = {},
+): Promise<MealWithPhotos[]> {
+  const clauses: string[] = [];
+  const binds: unknown[] = [];
+
+  const q = filters.q?.trim();
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      "(user_notes LIKE ? OR dietitian_notes LIKE ? OR ai_analysis LIKE ?)",
+    );
+    binds.push(like, like, like);
+  }
+
+  const mealType = filters.meal_type?.trim();
+  if (mealType) {
+    clauses.push("meal_type = ?");
+    binds.push(mealType);
+  }
+
+  if (filters.from) {
+    clauses.push("eaten_at >= ?");
+    binds.push(filters.from);
+  }
+
+  if (filters.to) {
+    clauses.push("eaten_at <= ?");
+    binds.push(filters.to);
+  }
+
+  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+
   const { results: entries } = await db
     .prepare(
-      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+      `SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries${where} ORDER BY eaten_at DESC`,
     )
+    .bind(...binds)
     .all<MealEntry>();
 
   if (!entries.length) {

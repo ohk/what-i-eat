@@ -7,8 +7,10 @@ import { InBodyFormPage } from "@/pages/InBodyForm";
 import { InBodyListPage } from "@/pages/InBodyList";
 import { MealFormPage } from "@/pages/MealForm";
 import { ProgressPage } from "@/pages/Progress";
+import { SettingsPage } from "@/pages/Settings";
 import { TimelinePage } from "@/pages/Timeline";
 import { UnlockPage } from "@/pages/Unlock";
+import { WeeklyReportPage } from "@/pages/WeeklyReport";
 import { getAccessKey } from "@/lib/api";
 import "./index.css";
 
@@ -38,6 +40,8 @@ function AppRoutes() {
           <Route path="/inbody/new" element={<InBodyFormPage />} />
           <Route path="/inbody/:id/edit" element={<InBodyFormPage />} />
           <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/report" element={<WeeklyReportPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

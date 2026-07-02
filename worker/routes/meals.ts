@@ -30,7 +30,12 @@ meals.use("*", async (c, next) => {
 meals.get("/whoami", (c) => c.json({ role: c.get("role") }));
 
 meals.get("/", async (c) => {
-  const data = await listMeals(c.env.DB);
+  const data = await listMeals(c.env.DB, {
+    q: c.req.query("q"),
+    meal_type: c.req.query("meal_type"),
+    from: c.req.query("from"),
+    to: c.req.query("to"),
+  });
   return c.json(data);
 });
 
@@ -209,6 +214,51 @@ meals.post("/:id/photos", async (c) => {
 
   const meal = await getMeal(c.env.DB, mealId);
   return c.json(meal, 201);
+});
+
+meals.get("/:id/comments", async (c) => {
+  const mealId = c.req.param("id");
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, meal_entry_id, author_role, body, created_at FROM meal_comments WHERE meal_entry_id = ? ORDER BY created_at ASC",
+  )
+    .bind(mealId)
+    .all();
+  return c.json(results ?? []);
+});
+
+meals.post("/:id/comments", async (c) => {
+  const mealId = c.req.param("id");
+  const existing = await getMeal(c.env.DB, mealId);
+  if (!existing) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  const body = await c.req.json<{ body?: string }>();
+  const text = typeof body.body === "string" ? body.body.trim() : "";
+  if (!text) {
+    return c.json({ error: "Comment cannot be empty" }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const authorRole = c.get("role");
+
+  await c.env.DB.prepare(
+    "INSERT INTO meal_comments (id, meal_entry_id, author_role, body, created_at) VALUES (?, ?, ?, ?, ?)",
+  )
+    .bind(id, mealId, authorRole, text, now)
+    .run();
+
+  return c.json(
+    {
+      id,
+      meal_entry_id: mealId,
+      author_role: authorRole,
+      body: text,
+      created_at: now,
+    },
+    201,
+  );
 });
 
 meals.post("/:id/analyze", async (c) => {

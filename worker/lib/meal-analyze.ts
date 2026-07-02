@@ -13,6 +13,8 @@ Return ONLY valid JSON with exactly this shape:
   "items": ["food 1", "food 2"],
   "plate": { "veggie": number, "protein": number, "grain": number, "other": number },
   "macros": { "carb": number, "protein": number, "fat": number },
+  "macros_grams": { "carb": number, "protein": number, "fat": number },
+  "calories_kcal": number,
   "dominant_macro": "carb" | "protein" | "fat",
   "balance": "one short sentence on how balanced the meal is (e.g. well balanced, carb-heavy, low on vegetables)",
   "balance_score": number,
@@ -22,6 +24,8 @@ Return ONLY valid JSON with exactly this shape:
 Rules:
 - "plate" values are percentages of the plate by volume and MUST sum to 100 (use "other" for fruit, dairy, sauces, fats, drinks, or anything that is not vegetable/protein/grain).
 - "macros" values are the estimated percentage of calories from each macronutrient and MUST sum to 100.
+- "macros_grams" are the estimated grams of each macronutrient in the whole meal (rough visual estimates).
+- "calories_kcal" is the estimated total energy of the meal in kilocalories (rough visual estimate).
 - "dominant_macro" is whichever of carb/protein/fat is highest in "macros".
 - "balance_score" is an integer from 1 (poorly balanced) to 5 (very balanced).
 - Provide 1-3 short, practical "recommendations".
@@ -37,6 +41,10 @@ export interface MealAnalysis {
   items: string[];
   plate: { veggie: number; protein: number; grain: number; other: number };
   macros: { carb: number; protein: number; fat: number };
+  /** Optional: estimated grams per macro. Absent on older stored analyses. */
+  macros_grams?: { carb: number; protein: number; fat: number };
+  /** Optional: estimated total kcal. Absent on older stored analyses. */
+  calories_kcal?: number;
   dominant_macro: "carb" | "protein" | "fat";
   balance: string;
   balance_score: number;
@@ -107,7 +115,7 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
   let balanceScore = Math.round(pickNumber(raw.balance_score, 3));
   balanceScore = Math.min(5, Math.max(1, balanceScore));
 
-  return {
+  const analysis: MealAnalysis = {
     description: pickString(raw.description),
     items: pickStringArray(raw.items),
     plate,
@@ -117,6 +125,29 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
     balance_score: balanceScore,
     recommendations: pickStringArray(raw.recommendations),
   };
+
+  const calories = pickNumber(raw.calories_kcal);
+  if (calories > 0) {
+    analysis.calories_kcal = Math.round(calories);
+  }
+
+  const gramsRaw = raw.macros_grams as Record<string, unknown> | undefined;
+  if (gramsRaw && typeof gramsRaw === "object") {
+    const grams = {
+      carb: pickNumber(gramsRaw.carb),
+      protein: pickNumber(gramsRaw.protein),
+      fat: pickNumber(gramsRaw.fat),
+    };
+    if (grams.carb > 0 || grams.protein > 0 || grams.fat > 0) {
+      analysis.macros_grams = {
+        carb: Math.round(grams.carb),
+        protein: Math.round(grams.protein),
+        fat: Math.round(grams.fat),
+      };
+    }
+  }
+
+  return analysis;
 }
 
 async function runKimiMealAnalysis(
