@@ -309,12 +309,22 @@ export interface InBodyExtractionResult {
 
 export type AnalyticsPeriod = "week" | "month" | "all";
 
+export interface MacroTrendPoint {
+  date: string;
+  carb: number;
+  protein: number;
+  fat: number;
+  balance: number | null;
+  count: number;
+}
+
 export interface MealAnalytics {
   total: number;
   with_photos: number;
   active_days: number;
   avg_per_day: number;
   by_type: Record<string, number>;
+  macro_trend: MacroTrendPoint[];
 }
 
 export interface InBodySnapshot {
@@ -324,6 +334,11 @@ export interface InBodySnapshot {
   body_fat_percent: number | null;
   body_fat_mass_kg: number | null;
   inbody_score: number | null;
+  segmental_lean_right_arm_kg: number | null;
+  segmental_lean_left_arm_kg: number | null;
+  segmental_lean_trunk_kg: number | null;
+  segmental_lean_right_leg_kg: number | null;
+  segmental_lean_left_leg_kg: number | null;
 }
 
 export interface InBodyDelta {

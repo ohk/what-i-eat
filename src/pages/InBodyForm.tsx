@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AuthInBodyScan } from "@/components/AuthInBodyScan";
 import { AppShell, InsetSection } from "@/components/AppShell";
+import { SegmentalLeanChart } from "@/components/charts/SegmentalLeanChart";
 import { useUnitSystem } from "@/components/UnitToggle";
 import {
   AlertDialog,
@@ -749,6 +750,18 @@ export function InBodyFormPage() {
               onChange={(v) => updateMass("segmentalLeftLeg", v)}
               alternateKg={canonicalKg.segmentalLeftLeg}
               aiMatched={aiFields.has("segmentalLeftLeg")}
+            />
+          </div>
+          <div className="border-t border-border/60 px-2 pb-2">
+            <SegmentalLeanChart
+              values={{
+                rightArm: canonicalKg.segmentalRightArm,
+                leftArm: canonicalKg.segmentalLeftArm,
+                trunk: canonicalKg.segmentalTrunk,
+                rightLeg: canonicalKg.segmentalRightLeg,
+                leftLeg: canonicalKg.segmentalLeftLeg,
+              }}
+              unitSystem={unitSystem}
             />
           </div>
         </InsetSection>

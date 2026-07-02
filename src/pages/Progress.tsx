@@ -23,6 +23,10 @@ import {
 import { useUnitSystem } from "@/components/UnitToggle";
 import type { UnitSystem } from "@/lib/units";
 import { cn } from "@/lib/utils";
+import { InBodyTrendChart } from "@/components/charts/InBodyTrendChart";
+import { MacroTrendChart } from "@/components/charts/MacroTrendChart";
+import { MealTypeChart } from "@/components/charts/MealTypeChart";
+import { SegmentalLeanChart } from "@/components/charts/SegmentalLeanChart";
 
 const periods: { id: AnalyticsPeriod; label: string }[] = [
   { id: "week", label: "Last week" },
@@ -62,32 +66,6 @@ function DeltaPill({
   );
 }
 
-function MetricBar({
-  label,
-  value,
-  max,
-}: {
-  label: string;
-  value: number;
-  max: number;
-}) {
-  const width = max > 0 ? Math.max(8, (value / max) * 100) : 0;
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between text-sm">
-        <span>{label}</span>
-        <span className="font-medium">{value}</span>
-      </div>
-      <div className="h-2 rounded-full bg-muted">
-        <div
-          className="h-2 rounded-full bg-primary"
-          style={{ width: `${width}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function ProgressSummary({
   data,
   unitSystem,
@@ -98,7 +76,6 @@ function ProgressSummary({
   const mealTypes = Object.entries(data.meals.by_type).sort(
     (a, b) => b[1] - a[1],
   );
-  const maxMealType = mealTypes[0]?.[1] ?? 0;
 
   return (
     <div className="space-y-5">
@@ -122,13 +99,19 @@ function ProgressSummary({
           </div>
         </div>
         {mealTypes.length > 0 && (
-          <div className="space-y-3 border-t border-border/60 px-4 py-4">
-            {mealTypes.map(([type, count]) => (
-              <MetricBar key={type} label={type} value={count} max={maxMealType} />
-            ))}
+          <div className="border-t border-border/60 px-4 py-2">
+            <MealTypeChart byType={data.meals.by_type} />
           </div>
         )}
       </InsetSection>
+
+      {data.meals.macro_trend.length > 0 && (
+        <InsetSection label="Macro balance">
+          <div className="px-2 py-2">
+            <MacroTrendChart trend={data.meals.macro_trend} />
+          </div>
+        </InsetSection>
+      )}
 
       <InsetSection label="InBody">
         {data.inbody.latest ? (
@@ -167,6 +150,22 @@ function ProgressSummary({
                     )}
                   </p>
                 </div>
+              </div>
+
+              <div className="mt-3 border-t border-border/60 pt-3">
+                <p className="mb-1 text-xs text-muted-foreground">
+                  Segmental lean
+                </p>
+                <SegmentalLeanChart
+                  values={{
+                    rightArm: data.inbody.latest.segmental_lean_right_arm_kg,
+                    leftArm: data.inbody.latest.segmental_lean_left_arm_kg,
+                    trunk: data.inbody.latest.segmental_lean_trunk_kg,
+                    rightLeg: data.inbody.latest.segmental_lean_right_leg_kg,
+                    leftLeg: data.inbody.latest.segmental_lean_left_leg_kg,
+                  }}
+                  unitSystem={unitSystem}
+                />
               </div>
             </div>
 
@@ -208,29 +207,13 @@ function ProgressSummary({
 
             {data.inbody.history.length > 1 && (
               <div className="border-t border-border/60 pt-4">
-                <p className="mb-2 text-xs text-muted-foreground">Scans in period</p>
-                <div className="space-y-2">
-                  {data.inbody.history.map((scan) => (
-                    <div
-                      key={scan.measured_at}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <span>
-                        {format(parseISO(scan.measured_at), "MMM d")}
-                      </span>
-                      <span className="text-muted-foreground">
-                        {formatWeightForSystem(scan.weight_kg, unitSystem, 1)} ·{" "}
-                        {formatPercent(
-                          resolveBodyFatPercent(
-                            scan.body_fat_percent,
-                            scan.body_fat_mass_kg,
-                            scan.weight_kg,
-                          ),
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <p className="mb-1 text-xs text-muted-foreground">
+                  Trend over {data.inbody.history.length} scans
+                </p>
+                <InBodyTrendChart
+                  history={data.inbody.history}
+                  unitSystem={unitSystem}
+                />
               </div>
             )}
           </div>

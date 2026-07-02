@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 5;
+const MINOR = 6;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,14 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.6",
+    date: "2026-07-02",
+    changes: [
+      "Added charts to the Progress page: an InBody trend line (weight, body fat %, and muscle over time), a meal-type breakdown donut, and a macro balance trend from your analyzed meals.",
+      "Added a segmental lean chart (arms, trunk, legs) on the Progress page and when logging or editing an InBody scan.",
+    ],
+  },
   {
     version: "0.5",
     date: "2026-07-02",

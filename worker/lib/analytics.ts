@@ -3,6 +3,7 @@ import type {
   AnalyticsSummary,
   InBodyDelta,
   InBodySnapshot,
+  MacroTrendPoint,
   MealAnalytics,
 } from "../types";
 import {
@@ -35,6 +36,11 @@ function toSnapshot(row: {
   body_fat_percent: number | null;
   body_fat_mass_kg: number | null;
   inbody_score: number | null;
+  segmental_lean_right_arm_kg: number | null;
+  segmental_lean_left_arm_kg: number | null;
+  segmental_lean_trunk_kg: number | null;
+  segmental_lean_right_leg_kg: number | null;
+  segmental_lean_left_leg_kg: number | null;
 }): InBodySnapshot {
   return {
     measured_at: row.measured_at,
@@ -43,6 +49,11 @@ function toSnapshot(row: {
     body_fat_percent: row.body_fat_percent,
     body_fat_mass_kg: row.body_fat_mass_kg,
     inbody_score: row.inbody_score,
+    segmental_lean_right_arm_kg: row.segmental_lean_right_arm_kg,
+    segmental_lean_left_arm_kg: row.segmental_lean_left_arm_kg,
+    segmental_lean_trunk_kg: row.segmental_lean_trunk_kg,
+    segmental_lean_right_leg_kg: row.segmental_lean_right_leg_kg,
+    segmental_lean_left_leg_kg: row.segmental_lean_left_leg_kg,
   };
 }
 
@@ -78,6 +89,70 @@ function delta(
   };
 }
 
+function buildMacroTrend(
+  rows: { eaten_at: string; ai_analysis: string | null }[],
+): MacroTrendPoint[] {
+  const byDay = new Map<
+    string,
+    {
+      carb: number;
+      protein: number;
+      fat: number;
+      balanceSum: number;
+      balanceCount: number;
+      count: number;
+    }
+  >();
+
+  for (const meal of rows) {
+    if (!meal.ai_analysis) continue;
+    let parsed: {
+      macros?: { carb?: number; protein?: number; fat?: number };
+      balance_score?: number;
+    };
+    try {
+      parsed = JSON.parse(meal.ai_analysis);
+    } catch {
+      continue;
+    }
+    const macros = parsed.macros;
+    if (!macros) continue;
+
+    const day = meal.eaten_at.slice(0, 10);
+    const entry = byDay.get(day) ?? {
+      carb: 0,
+      protein: 0,
+      fat: 0,
+      balanceSum: 0,
+      balanceCount: 0,
+      count: 0,
+    };
+    entry.carb += Number(macros.carb) || 0;
+    entry.protein += Number(macros.protein) || 0;
+    entry.fat += Number(macros.fat) || 0;
+    if (typeof parsed.balance_score === "number") {
+      entry.balanceSum += parsed.balance_score;
+      entry.balanceCount += 1;
+    }
+    entry.count += 1;
+    byDay.set(day, entry);
+  }
+
+  return [...byDay.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([date, v]) => ({
+      date,
+      carb: Math.round(v.carb / v.count),
+      protein: Math.round(v.protein / v.count),
+      fat: Math.round(v.fat / v.count),
+      balance:
+        v.balanceCount > 0
+          ? Math.round((v.balanceSum / v.balanceCount) * 10) / 10
+          : null,
+      count: v.count,
+    }));
+}
+
 async function mealAnalytics(
   db: D1Database,
   start: string,
@@ -85,10 +160,15 @@ async function mealAnalytics(
 ): Promise<MealAnalytics> {
   const { results: meals } = await db
     .prepare(
-      `SELECT id, meal_type FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
+      `SELECT id, meal_type, eaten_at, ai_analysis FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
     )
     .bind(start, end)
-    .all<{ id: string; meal_type: string }>();
+    .all<{
+      id: string;
+      meal_type: string;
+      eaten_at: string;
+      ai_analysis: string | null;
+    }>();
 
   const rows = meals ?? [];
   const byType: Record<string, number> = {};
@@ -131,6 +211,7 @@ async function mealAnalytics(
     active_days: activeDays,
     avg_per_day: total > 0 ? Math.round((total / spanDays) * 10) / 10 : 0,
     by_type: byType,
+    macro_trend: buildMacroTrend(rows),
   };
 }
 
