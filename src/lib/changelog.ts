@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 15;
+const MINOR = 16;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.16",
+    date: "2026-07-02",
+    changes: [
+      "Rotated single photos in the timeline no longer show grey bars above and below; the photo frame now hugs the image at its displayed orientation.",
+    ],
+  },
   {
     version: "0.15",
     date: "2026-07-02",
