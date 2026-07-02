@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 4;
+const MINOR = 5;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.5",
+    date: "2026-07-02",
+    changes: [
+      "Added loading indicators while photos convert to a supported format and while the AI analyzes your meal or reads your InBody scan.",
+    ],
+  },
   {
     version: "0.4",
     date: "2026-07-02",

@@ -1,5 +1,5 @@
 import { format, isToday, parseISO, setHours, setMinutes, setSeconds } from "date-fns";
-import { Camera, Sparkles } from "lucide-react";
+import { Camera, Loader2, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AuthInBodyScan } from "@/components/AuthInBodyScan";
@@ -453,12 +453,18 @@ export function InBodyFormPage() {
               disabled={extracting}
               onClick={() => scanInputRef.current?.click()}
             >
-              <Camera className="h-6 w-6 text-muted-foreground" />
+              {extracting ? (
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              ) : (
+                <Camera className="h-6 w-6 text-muted-foreground" />
+              )}
               <span className="text-sm font-medium">
-                {extracting ? "Reading scan…" : "Upload InBody printout"}
+                {extracting ? "Reading scan with AI…" : "Upload InBody printout"}
               </span>
               <span className="text-xs text-muted-foreground">
-                AI fills US units from your sheet — review and match below
+                {extracting
+                  ? "Converting your photo and extracting values"
+                  : "AI fills US units from your sheet — review and match below"}
               </span>
             </Button>
 

@@ -1,5 +1,5 @@
 import { format, isToday, parseISO, setHours, setMinutes, setSeconds } from "date-fns";
-import { Camera, Trash2 } from "lucide-react";
+import { Camera, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
@@ -52,6 +52,7 @@ export function MealFormPage() {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(() => new Date());
   const [time, setTime] = useState(() => format(new Date(), "HH:mm"));
@@ -114,28 +115,34 @@ export function MealFormPage() {
 
   async function handleFiles(files: FileList | null) {
     if (!files) return;
+    setPreparing(true);
+    setError(null);
     const next: PendingPhoto[] = [];
-    for (const file of Array.from(files)) {
-      // Read EXIF from the original before conversion strips metadata.
-      const takenAt = await readPhotoTakenAt(file);
-      let prepared: File;
-      try {
-        prepared = await prepareImageForUpload(file);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Could not prepare photo for upload.",
-        );
-        continue;
+    try {
+      for (const file of Array.from(files)) {
+        // Read EXIF from the original before conversion strips metadata.
+        const takenAt = await readPhotoTakenAt(file);
+        let prepared: File;
+        try {
+          prepared = await prepareImageForUpload(file);
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not prepare photo for upload.",
+          );
+          continue;
+        }
+        next.push({
+          file: prepared,
+          takenAt,
+          preview: URL.createObjectURL(prepared),
+        });
       }
-      next.push({
-        file: prepared,
-        takenAt,
-        preview: URL.createObjectURL(prepared),
-      });
+      setPendingPhotos((prev) => [...prev, ...next]);
+    } finally {
+      setPreparing(false);
     }
-    setPendingPhotos((prev) => [...prev, ...next]);
   }
 
   function openExistingViewer(index: number) {
@@ -360,12 +367,21 @@ export function MealFormPage() {
                 type="button"
                 variant="outline"
                 className="h-auto w-full flex-col gap-2 rounded-xl border-dashed py-6"
+                disabled={preparing}
                 onClick={() => photoInputRef.current?.click()}
               >
-                <Camera className="h-6 w-6 text-muted-foreground" />
-                <span className="text-sm font-medium">Add photos</span>
+                {preparing ? (
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                ) : (
+                  <Camera className="h-6 w-6 text-muted-foreground" />
+                )}
+                <span className="text-sm font-medium">
+                  {preparing ? "Preparing photos…" : "Add photos"}
+                </span>
                 <span className="text-xs text-muted-foreground">
-                  Tap to take a photo or choose from library
+                  {preparing
+                    ? "Converting your photos to a supported format"
+                    : "Tap to take a photo or choose from library"}
                 </span>
               </Button>
 
@@ -466,10 +482,13 @@ export function MealFormPage() {
           <Button
             type="submit"
             className="h-12 w-full rounded-xl text-base font-semibold"
-            disabled={saving}
+            disabled={saving || preparing}
           >
+            {(analyzing || saving) && (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            )}
             {analyzing
-              ? "Analyzing photos…"
+              ? "Analyzing photos with AI…"
               : saving
                 ? "Saving…"
                 : "Save meal"}
