@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 2;
+const MINOR = 3;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.3",
+    date: "2026-07-02",
+    changes: [
+      "Your access key is now remembered across visits, so you go straight to the app without re-entering it.",
+    ],
+  },
   {
     version: "0.2",
     date: "2026-07-02",

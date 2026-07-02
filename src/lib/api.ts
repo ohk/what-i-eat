@@ -45,22 +45,22 @@ export function parseMealAnalysis(meal: Meal): MealAiAnalysis | null {
 }
 
 export function getAccessKey(): string | null {
-  return sessionStorage.getItem(ACCESS_KEY_STORAGE);
+  return localStorage.getItem(ACCESS_KEY_STORAGE);
 }
 
 export function setAccessKey(key: string, role: Role) {
-  sessionStorage.setItem(ACCESS_KEY_STORAGE, key);
-  sessionStorage.setItem(ROLE_STORAGE, role);
+  localStorage.setItem(ACCESS_KEY_STORAGE, key);
+  localStorage.setItem(ROLE_STORAGE, role);
 }
 
 export function getRole(): Role | null {
-  const role = sessionStorage.getItem(ROLE_STORAGE);
+  const role = localStorage.getItem(ROLE_STORAGE);
   return role === "owner" || role === "dietitian" ? role : null;
 }
 
 export function clearAccessKey() {
-  sessionStorage.removeItem(ACCESS_KEY_STORAGE);
-  sessionStorage.removeItem(ROLE_STORAGE);
+  localStorage.removeItem(ACCESS_KEY_STORAGE);
+  localStorage.removeItem(ROLE_STORAGE);
 }
 
 export function getKeyFromUrl(): string | null {
@@ -81,14 +81,14 @@ export async function unlockWithKey(key: string): Promise<Role> {
   if (!trimmed) {
     throw new Error("Invalid access key");
   }
-  sessionStorage.setItem(ACCESS_KEY_STORAGE, trimmed);
+  localStorage.setItem(ACCESS_KEY_STORAGE, trimmed);
   try {
     const { role } = await whoami();
     setAccessKey(trimmed, role);
     return role;
   } catch {
-    sessionStorage.removeItem(ACCESS_KEY_STORAGE);
-    sessionStorage.removeItem(ROLE_STORAGE);
+    localStorage.removeItem(ACCESS_KEY_STORAGE);
+    localStorage.removeItem(ROLE_STORAGE);
     throw new Error("Invalid access key");
   }
 }

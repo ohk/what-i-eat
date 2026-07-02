@@ -1,9 +1,9 @@
 import { UtensilsCrossed } from "lucide-react";
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { unlockWithKey } from "@/lib/api";
+import { getAccessKey, unlockWithKey } from "@/lib/api";
 
 export function UnlockPage() {
   const navigate = useNavigate();
@@ -13,6 +13,10 @@ export function UnlockPage() {
     (location.state as { error?: string } | null)?.error ?? null,
   );
   const [loading, setLoading] = useState(false);
+
+  if (getAccessKey()) {
+    return <Navigate to="/meals" replace />;
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
