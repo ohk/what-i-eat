@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@import "react-day-picker/style.css";
+
+@theme inline {
+  --color-background: oklch(0.97 0.005 260);
+  --color-foreground: oklch(0.145 0 0);
+  --color-card: oklch(1 0 0);
+  --color-card-foreground: oklch(0.145 0 0);
+  --color-primary: oklch(0.58 0.19 255);
+  --color-primary-foreground: oklch(1 0 0);
+  --color-secondary: oklch(0.96 0.01 260);
+  --color-secondary-foreground: oklch(0.35 0.02 260);
+  --color-muted: oklch(0.94 0.005 260);
+  --color-muted-foreground: oklch(0.5 0.01 260);
+  --color-accent: oklch(0.96 0.01 260);
+  --color-accent-foreground: oklch(0.25 0.02 260);
+  --color-destructive: oklch(0.55 0.22 25);
+  --color-destructive-foreground: oklch(1 0 0);
+  --color-border: oklch(0.9 0.005 260);
+  --color-input: oklch(0.92 0.005 260);
+  --color-ring: oklch(0.58 0.19 255);
+  --radius: 0.75rem;
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "SF Pro Display",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.inset-group {
+  background: var(--color-card);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 0.5px 0 oklch(0 0 0 / 0.04);
+}
+
+.inset-group-row {
+  border-bottom: 0.5px solid var(--color-border);
+}
+
+.inset-group-row:last-child {
+  border-bottom: none;
+}
+
+.section-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+  padding: 0 1rem 0.375rem;
+}
+
+.day-header {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.glass-nav {
+  background: oklch(0.97 0.005 260 / 0.72);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.rdp-root {
+  --rdp-accent-color: var(--color-primary);
+  --rdp-accent-background-color: oklch(0.58 0.19 255 / 0.12);
+  --rdp-day-height: 2.25rem;
+  --rdp-day-width: 2.25rem;
+  --rdp-day_button-height: 2.25rem;
+  --rdp-day_button-width: 2.25rem;
+}

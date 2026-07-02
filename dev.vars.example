@@ -1,0 +1,6 @@
+OWNER_ACCESS_KEY=
+DIETITIAN_ACCESS_KEY=
+
+# Optional — enable external vision models for InBody scan extraction
+# GEMINI_API_KEY=
+# OPENAI_API_KEY=

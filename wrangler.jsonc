@@ -1,0 +1,40 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "what-i-eat",
+	"main": "worker/index.ts",
+	"workers_dev": true,
+	"compatibility_date": "2026-07-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"not_found_handling": "single-page-application"
+	},
+	"routes": [
+		{
+			"pattern": "what-i-ate.ohkamisli.dev",
+			"custom_domain": true
+		}
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "food-tracker-db",
+			"database_id": "83749bcb-be42-4124-93bb-5f18836de34f",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "PHOTOS",
+			"bucket_name": "meal-photos"
+		},
+		{
+			"bucket_name": "meal-photos",
+			"binding": "meal_photos"
+		}
+	],
+	"ai": {
+		"binding": "AI"
+	}
+}

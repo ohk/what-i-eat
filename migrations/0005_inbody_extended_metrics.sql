@@ -1,0 +1,9 @@
+ALTER TABLE inbody_results ADD COLUMN intracellular_water_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN extracellular_water_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN dry_lean_mass_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN ecw_tbw REAL;
+ALTER TABLE inbody_results ADD COLUMN segmental_lean_right_arm_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN segmental_lean_left_arm_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN segmental_lean_trunk_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN segmental_lean_right_leg_kg REAL;
+ALTER TABLE inbody_results ADD COLUMN segmental_lean_left_leg_kg REAL;

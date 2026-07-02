@@ -1,0 +1,178 @@
+import type {
+  AnalyticsPeriod,
+  AnalyticsSummary,
+  InBodyDelta,
+  InBodySnapshot,
+  MealAnalytics,
+} from "../types";
+import {
+  getFirstInBodyResult,
+  getLatestInBodyBefore,
+  getLatestInBodyResult,
+  listInBodyResultsSince,
+} from "./inbody-db";
+
+function periodBounds(period: AnalyticsPeriod): {
+  start: string;
+  end: string;
+} {
+  const end = new Date();
+  const start = new Date(end);
+  if (period === "week") {
+    start.setDate(start.getDate() - 7);
+  } else if (period === "month") {
+    start.setDate(start.getDate() - 30);
+  } else {
+    start.setFullYear(1970, 0, 1);
+  }
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+function toSnapshot(row: {
+  measured_at: string;
+  weight_kg: number;
+  skeletal_muscle_mass_kg: number | null;
+  body_fat_percent: number | null;
+  body_fat_mass_kg: number | null;
+  inbody_score: number | null;
+}): InBodySnapshot {
+  return {
+    measured_at: row.measured_at,
+    weight_kg: row.weight_kg,
+    skeletal_muscle_mass_kg: row.skeletal_muscle_mass_kg,
+    body_fat_percent: row.body_fat_percent,
+    body_fat_mass_kg: row.body_fat_mass_kg,
+    inbody_score: row.inbody_score,
+  };
+}
+
+function delta(
+  latest: InBodySnapshot,
+  baseline: InBodySnapshot,
+): InBodyDelta {
+  return {
+    weight_kg: latest.weight_kg - baseline.weight_kg,
+    skeletal_muscle_mass_kg:
+      latest.skeletal_muscle_mass_kg != null &&
+      baseline.skeletal_muscle_mass_kg != null
+        ? latest.skeletal_muscle_mass_kg - baseline.skeletal_muscle_mass_kg
+        : null,
+    body_fat_percent:
+      latest.body_fat_percent != null && baseline.body_fat_percent != null
+        ? latest.body_fat_percent - baseline.body_fat_percent
+        : null,
+    body_fat_mass_kg:
+      latest.body_fat_mass_kg != null && baseline.body_fat_mass_kg != null
+        ? latest.body_fat_mass_kg - baseline.body_fat_mass_kg
+        : null,
+  };
+}
+
+async function mealAnalytics(
+  db: D1Database,
+  start: string,
+  end: string,
+): Promise<MealAnalytics> {
+  const { results: meals } = await db
+    .prepare(
+      `SELECT id, meal_type FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
+    )
+    .bind(start, end)
+    .all<{ id: string; meal_type: string }>();
+
+  const rows = meals ?? [];
+  const byType: Record<string, number> = {};
+  for (const meal of rows) {
+    byType[meal.meal_type] = (byType[meal.meal_type] ?? 0) + 1;
+  }
+
+  const { results: days } = await db
+    .prepare(
+      `SELECT DISTINCT date(eaten_at) AS day FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
+    )
+    .bind(start, end)
+    .all<{ day: string }>();
+
+  const activeDays = days?.length ?? 0;
+
+  const { results: withPhotos } = await db
+    .prepare(
+      `SELECT COUNT(DISTINCT meal_entry_id) AS count
+       FROM meal_photos
+       WHERE meal_entry_id IN (
+         SELECT id FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?
+       )`,
+    )
+    .bind(start, end)
+    .all<{ count: number }>();
+
+  const total = rows.length;
+  const spanDays = Math.max(
+    1,
+    Math.ceil(
+      (new Date(end).getTime() - new Date(start).getTime()) /
+        (1000 * 60 * 60 * 24),
+    ),
+  );
+
+  return {
+    total,
+    with_photos: withPhotos?.[0]?.count ?? 0,
+    active_days: activeDays,
+    avg_per_day: total > 0 ? Math.round((total / spanDays) * 10) / 10 : 0,
+    by_type: byType,
+  };
+}
+
+export async function buildAnalytics(
+  db: D1Database,
+  period: AnalyticsPeriod,
+): Promise<AnalyticsSummary> {
+  const { start, end } = periodBounds(period);
+  const meals = await mealAnalytics(db, start, end);
+
+  const historyRows = await listInBodyResultsSince(db, start);
+  const history = historyRows.map(toSnapshot);
+
+  const latestRow =
+    historyRows.length > 0
+      ? historyRows[historyRows.length - 1]
+      : await getLatestInBodyResult(db);
+
+  let baselineRow =
+    period === "all"
+      ? historyRows[0] ?? (await getFirstInBodyResult(db))
+      : await getLatestInBodyBefore(db, start);
+
+  if (!baselineRow && historyRows.length > 0) {
+    baselineRow = historyRows[0];
+  }
+
+  const latest = latestRow ? toSnapshot(latestRow) : null;
+  const baseline = baselineRow ? toSnapshot(baselineRow) : null;
+
+  const firstMeal = await db
+    .prepare("SELECT eaten_at FROM meal_entries ORDER BY eaten_at ASC LIMIT 1")
+    .first<{ eaten_at: string }>();
+
+  const firstInbody = await getFirstInBodyResult(db);
+
+  return {
+    period,
+    period_start: start,
+    period_end: end,
+    meals,
+    inbody: {
+      count: history.length,
+      latest,
+      baseline,
+      delta:
+        latest && baseline && latest.measured_at !== baseline.measured_at
+          ? delta(latest, baseline)
+          : null,
+      history,
+    },
+    first_meal_at: firstMeal?.eaten_at ?? null,
+    first_inbody_at: firstInbody?.measured_at ?? null,
+  };
+}
