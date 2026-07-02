@@ -61,17 +61,20 @@ function PhotoSlide({
 
   // For 90°/270° we swap the box the image is fit into, so that after the
   // CSS rotation its bounding box exactly matches the container (no crop,
-  // no wasted letterboxing).
+  // no wasted letterboxing). The image lives inside a container-sized wrapper
+  // so the zoom/pan layer keeps everything centered.
   const isSide = rotation % 180 !== 0;
-  const imgStyle: React.CSSProperties = {
-    transform: `rotate(${rotation}deg)`,
-    ...(size
-      ? {
-          width: isSide ? size.h : size.w,
-          height: isSide ? size.w : size.h,
-        }
-      : { maxWidth: "100%", maxHeight: "100%" }),
-  };
+  const imgStyle: React.CSSProperties = size
+    ? {
+        width: isSide ? size.h : size.w,
+        height: isSide ? size.w : size.h,
+        transform: `rotate(${rotation}deg)`,
+      }
+    : {
+        maxWidth: "100%",
+        maxHeight: "100%",
+        transform: `rotate(${rotation}deg)`,
+      };
 
   return (
     <div
@@ -90,13 +93,18 @@ function PhotoSlide({
           wrapperClass="!h-full !w-full"
           contentClass="!h-full !w-full flex items-center justify-center"
         >
-          <img
-            src={src}
-            alt={alt}
-            className="object-contain transition-transform duration-200"
-            style={imgStyle}
-            draggable={false}
-          />
+          <div
+            className="flex items-center justify-center"
+            style={size ? { width: size.w, height: size.h } : undefined}
+          >
+            <img
+              src={src}
+              alt={alt}
+              className="object-contain transition-transform duration-200"
+              style={imgStyle}
+              draggable={false}
+            />
+          </div>
         </TransformComponent>
       </TransformWrapper>
     </div>

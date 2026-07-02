@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 14;
+const MINOR = 15;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.15",
+    date: "2026-07-02",
+    changes: [
+      "Fixed rotated photos being shifted off-center and cut off in the full-screen viewer; they now stay centered and fully visible.",
+    ],
+  },
   {
     version: "0.14",
     date: "2026-07-02",
