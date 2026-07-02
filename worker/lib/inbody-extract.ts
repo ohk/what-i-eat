@@ -13,6 +13,7 @@ import {
   type InBodyExtractedKg,
   type InBodyExtractedUS,
 } from "./inbody-fields";
+import { isHeicMimeType, resolveImageMimeType } from "./image-mime";
 
 export {
   EXTRACT_PROMPT,
@@ -223,7 +224,13 @@ export async function extractInBodyFromImage(
   keys: InBodyExtractKeys = {},
 ): Promise<{ us: InBodyExtractedUS; kg: InBodyExtractedKg; raw: string }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const mimeType = file.type || "image/jpeg";
+  const mimeType = resolveImageMimeType(file);
+
+  if (isHeicMimeType(mimeType)) {
+    throw new Error(
+      "HEIC images are not supported for AI extraction. Upload again — the app will convert HEIC to JPEG automatically.",
+    );
+  }
 
   const raw = isExternalExtractModel(model)
     ? await runExternalExtraction(model, bytes, mimeType, keys)

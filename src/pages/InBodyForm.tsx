@@ -32,6 +32,7 @@ import {
   updateInBodyResult,
   type InBodyExtractionResult,
 } from "@/lib/api";
+import { prepareImageForUpload } from "@/lib/image-upload";
 import {
   displayMassToKg,
   formatMassAlternate,
@@ -313,13 +314,28 @@ export function InBodyFormPage() {
   }
 
   async function handleScanSelected(file: File) {
-    setScanFile(file);
-    setScanPreview(URL.createObjectURL(file));
     setExtracting(true);
     setError(null);
 
+    let converted: File;
     try {
-      const result = await extractInBodyScan(file);
+      converted = await prepareImageForUpload(file);
+    } catch (err) {
+      setExtracting(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not prepare image for upload.",
+      );
+      return;
+    }
+
+    if (scanPreview) URL.revokeObjectURL(scanPreview);
+    setScanFile(converted);
+    setScanPreview(URL.createObjectURL(converted));
+
+    try {
+      const result = await extractInBodyScan(converted);
       applyExtraction(result);
     } catch (err) {
       setError(
@@ -406,7 +422,7 @@ export function InBodyFormPage() {
             <input
               ref={scanInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,.heic,.heif"
               capture="environment"
               className="sr-only"
               onChange={(e) => {

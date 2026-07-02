@@ -7,6 +7,7 @@ import {
   parseInBodyExtractModel,
 } from "../lib/inbody-extract";
 import { getInBodyResult, listInBodyResults } from "../lib/inbody-db";
+import { resolveImageMimeType } from "../lib/image-mime";
 import {
   parseInBodyMetricsFromForm,
   parseInBodyMetricsFromJson,
@@ -42,7 +43,7 @@ async function storeScan(
 ): Promise<string> {
   const r2Key = `inbody/${id}/scan`;
   await photos.put(r2Key, file.stream(), {
-    httpMetadata: { contentType: file.type || "image/jpeg" },
+    httpMetadata: { contentType: resolveImageMimeType(file) },
   });
   return r2Key;
 }

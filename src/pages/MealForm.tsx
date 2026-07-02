@@ -34,6 +34,7 @@ import {
   updatePhoto,
 } from "@/lib/api";
 import { readPhotoTakenAt } from "@/lib/exif";
+import { prepareImageForUpload } from "@/lib/image-upload";
 
 interface PendingPhoto {
   file: File;
@@ -113,11 +114,23 @@ export function MealFormPage() {
     if (!files) return;
     const next: PendingPhoto[] = [];
     for (const file of Array.from(files)) {
+      // Read EXIF from the original before conversion strips metadata.
       const takenAt = await readPhotoTakenAt(file);
+      let prepared: File;
+      try {
+        prepared = await prepareImageForUpload(file);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not prepare photo for upload.",
+        );
+        continue;
+      }
       next.push({
-        file,
+        file: prepared,
         takenAt,
-        preview: URL.createObjectURL(file),
+        preview: URL.createObjectURL(prepared),
       });
     }
     setPendingPhotos((prev) => [...prev, ...next]);
@@ -312,7 +325,7 @@ export function MealFormPage() {
                 ref={photoInputRef}
                 id="photos"
                 type="file"
-                accept="image/*"
+                accept="image/*,.heic,.heif"
                 capture="environment"
                 multiple
                 className="sr-only"

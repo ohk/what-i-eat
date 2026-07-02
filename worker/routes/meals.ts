@@ -7,6 +7,7 @@ import {
   listMeals,
 } from "../lib/db";
 import { parseMealType, parseMealTypeFromJson } from "../lib/meal-type";
+import { resolveImageMimeType } from "../lib/image-mime";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -82,7 +83,7 @@ meals.post("/", async (c) => {
       photoTimestamps[i] || new Date().toISOString();
 
     await c.env.PHOTOS.put(r2Key, file.stream(), {
-      httpMetadata: { contentType: file.type || "image/jpeg" },
+      httpMetadata: { contentType: resolveImageMimeType(file) },
     });
 
     await c.env.DB.prepare(
@@ -195,7 +196,7 @@ meals.post("/:id/photos", async (c) => {
     const takenAt = photoTimestamps[i] || new Date().toISOString();
 
     await c.env.PHOTOS.put(r2Key, file.stream(), {
-      httpMetadata: { contentType: file.type || "image/jpeg" },
+      httpMetadata: { contentType: resolveImageMimeType(file) },
     });
 
     await c.env.DB.prepare(
