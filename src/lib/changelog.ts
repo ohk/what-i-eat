@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 7;
+const MINOR = 8;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,13 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.8",
+    date: "2026-07-02",
+    changes: [
+      "The InBody trend line now always shows your full scan history, so it appears even on the Last week view when only one scan falls in that range.",
+    ],
+  },
   {
     version: "0.7",
     date: "2026-07-02",

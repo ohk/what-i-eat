@@ -11,6 +11,7 @@ import {
   getSyncedAnalytics,
   type AnalyticsPeriod,
   type AnalyticsSummary,
+  type InBodySnapshot,
   type SyncedAnalytics,
 } from "@/lib/api";
 import {
@@ -68,9 +69,11 @@ function DeltaPill({
 
 function ProgressSummary({
   data,
+  fullHistory,
   unitSystem,
 }: {
   data: AnalyticsSummary;
+  fullHistory: InBodySnapshot[];
   unitSystem: UnitSystem;
 }) {
   const mealTypes = Object.entries(data.meals.by_type).sort(
@@ -205,17 +208,21 @@ function ProgressSummary({
               </div>
             )}
 
-            {data.inbody.history.length > 1 && (
+            {fullHistory.length > 1 && (
               <div className="border-t border-border/60 pt-4">
                 <p className="mb-1 text-xs text-muted-foreground">
-                  Trend over {data.inbody.history.length} scans
+                  Trend over all {fullHistory.length} scans
                 </p>
-                <InBodyTrendChart
-                  history={data.inbody.history}
-                  unitSystem={unitSystem}
-                />
+                <InBodyTrendChart history={fullHistory} unitSystem={unitSystem} />
               </div>
             )}
+          </div>
+        ) : fullHistory.length > 1 ? (
+          <div className="p-4">
+            <p className="mb-1 text-xs text-muted-foreground">
+              No scans in this range — trend over all {fullHistory.length} scans
+            </p>
+            <InBodyTrendChart history={fullHistory} unitSystem={unitSystem} />
           </div>
         ) : (
           <p className="p-4 text-sm text-muted-foreground">
@@ -316,7 +323,11 @@ export function ProgressPage() {
       </div>
 
       {data ? (
-        <ProgressSummary data={data} unitSystem={unitSystem} />
+        <ProgressSummary
+          data={data}
+          fullHistory={synced?.all.inbody.history ?? []}
+          unitSystem={unitSystem}
+        />
       ) : (
         <p className="py-12 text-center text-muted-foreground">
           No progress data yet.
