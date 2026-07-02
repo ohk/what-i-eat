@@ -1,4 +1,4 @@
-import { RotateCw, X } from "lucide-react";
+import { RotateCcw, RotateCw, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -112,24 +112,38 @@ function RotateControl({
   photos: PhotoViewerItem[];
   rotations: Record<string, number>;
   saving: boolean;
-  onRotate: (index: number) => void;
+  onRotate: (index: number, delta: number) => void;
 }) {
   const { selectedIndex } = useCarousel();
   const photo = photos[selectedIndex];
   if (!photo) return null;
   const rotation = rotations[photo.id] ?? photo.rotation ?? 0;
   return (
-    <div className="absolute bottom-6 left-1/2 z-20 -translate-x-1/2 safe-bottom">
+    <div className="absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/50 px-2 py-1 text-white safe-bottom">
       <Button
         type="button"
         variant="ghost"
-        className="h-11 gap-2 rounded-full bg-black/50 px-5 text-white hover:bg-black/70 hover:text-white disabled:opacity-60"
-        onClick={() => onRotate(selectedIndex)}
+        size="icon"
+        className="h-10 w-10 rounded-full text-white hover:bg-white/15 hover:text-white disabled:opacity-60"
+        onClick={() => onRotate(selectedIndex, -90)}
         disabled={saving}
-        aria-label="Rotate photo"
+        aria-label="Rotate counterclockwise"
+      >
+        <RotateCcw className="h-5 w-5" />
+      </Button>
+      <span className="min-w-12 text-center text-sm font-medium tabular-nums">
+        {saving ? "Saving…" : `${rotation}°`}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-10 w-10 rounded-full text-white hover:bg-white/15 hover:text-white disabled:opacity-60"
+        onClick={() => onRotate(selectedIndex, 90)}
+        disabled={saving}
+        aria-label="Rotate clockwise"
       >
         <RotateCw className="h-5 w-5" />
-        {saving ? "Saving…" : `Rotate${rotation ? ` (${rotation}°)` : ""}`}
       </Button>
     </div>
   );
@@ -206,11 +220,11 @@ export function PhotoViewer({
   const [savingId, setSavingId] = useState<string | null>(null);
 
   const handleRotate = useCallback(
-    async (index: number) => {
+    async (index: number, delta: number) => {
       const photo = photos[index];
       if (!photo || savingId) return;
       const current = rotations[photo.id] ?? photo.rotation ?? 0;
-      const next = normalizeRotation(current + 90);
+      const next = normalizeRotation(current + delta);
       setRotations((prev) => ({ ...prev, [photo.id]: next }));
       setSavingId(photo.id);
       try {
