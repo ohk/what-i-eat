@@ -50,6 +50,12 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Clears the fixed bottom nav (~4rem) plus the device safe area so page
+   content — like the comment input — is never hidden behind the tab bar. */
+.pb-nav {
+  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+}
+
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -86,9 +92,17 @@ body {
 }
 
 .glass-nav {
-  background: oklch(0.97 0.005 260 / 0.72);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: oklch(0.97 0.005 260 / 0.92);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+}
+
+/* Fallback for browsers without backdrop-filter support: use a fully opaque
+   background so scrolling content is never visible through the bars. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-nav {
+    background: var(--color-background);
+  }
 }
 
 .rdp-root {

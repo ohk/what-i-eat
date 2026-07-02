@@ -41,7 +41,7 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-4 py-4 pb-28 safe-bottom lg:max-w-5xl">
+      <main className="mx-auto max-w-2xl px-4 py-4 pb-nav lg:max-w-5xl">
         {children}
       </main>
       {fab}
