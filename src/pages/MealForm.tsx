@@ -62,13 +62,14 @@ export function MealFormPage() {
   const [mealType, setMealType] = useState("Breakfast");
   const [userNotes, setUserNotes] = useState("");
   const [existingPhotos, setExistingPhotos] = useState<
-    { id: string; takenAt: string }[]
+    { id: string; takenAt: string; rotation: number }[]
   >([]);
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
   const [dragging, setDragging] = useState(false);
   const [viewer, setViewer] = useState<{
     photos: PhotoViewerItem[];
     index: number;
+    canRotate: boolean;
   } | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -87,7 +88,11 @@ export function MealFormPage() {
         setMealType(meal.meal_type);
         setUserNotes(meal.user_notes ?? "");
         setExistingPhotos(
-          meal.photos.map((p) => ({ id: p.id, takenAt: p.photo_taken_at })),
+          meal.photos.map((p) => ({
+            id: p.id,
+            takenAt: p.photo_taken_at,
+            rotation: p.rotation,
+          })),
         );
       })
       .catch((e) => setError(e.message))
@@ -173,9 +178,16 @@ export function MealFormPage() {
 
   function openExistingViewer(index: number) {
     setViewer({
-      photos: existingPhotos.map((p) => ({ id: p.id })),
+      photos: existingPhotos.map((p) => ({ id: p.id, rotation: p.rotation })),
       index,
+      canRotate: true,
     });
+  }
+
+  function handleExistingPhotoRotate(photoId: string, rotation: number) {
+    setExistingPhotos((prev) =>
+      prev.map((p) => (p.id === photoId ? { ...p, rotation } : p)),
+    );
   }
 
   function openPendingViewer(index: number) {
@@ -185,6 +197,7 @@ export function MealFormPage() {
         src: p.preview,
       })),
       index,
+      canRotate: false,
     });
   }
 
@@ -452,6 +465,7 @@ export function MealFormPage() {
                       >
                         <AuthPhoto
                           id={photo.id}
+                          rotation={photo.rotation}
                           className="aspect-square w-full object-cover"
                         />
                       </button>
@@ -584,6 +598,8 @@ export function MealFormPage() {
           photos={viewer.photos}
           initialIndex={viewer.index}
           onClose={() => setViewer(null)}
+          canRotate={viewer.canRotate}
+          onRotate={handleExistingPhotoRotate}
         />
       )}
     </>

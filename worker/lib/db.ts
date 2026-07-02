@@ -56,7 +56,7 @@ export async function listMeals(
   const placeholders = ids.map(() => "?").join(",");
   const { results: photos } = await db
     .prepare(
-      `SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order FROM meal_photos WHERE meal_entry_id IN (${placeholders}) ORDER BY display_order ASC`,
+      `SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order, rotation FROM meal_photos WHERE meal_entry_id IN (${placeholders}) ORDER BY display_order ASC`,
     )
     .bind(...ids)
     .all<MealPhoto>();
@@ -91,7 +91,7 @@ export async function getMeal(
 
   const { results: photos } = await db
     .prepare(
-      "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order FROM meal_photos WHERE meal_entry_id = ? ORDER BY display_order ASC",
+      "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order, rotation FROM meal_photos WHERE meal_entry_id = ? ORDER BY display_order ASC",
     )
     .bind(id)
     .all<MealPhoto>();

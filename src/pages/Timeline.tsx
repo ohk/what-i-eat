@@ -284,9 +284,20 @@ export function TimelinePage() {
 
   function openViewer(meal: Meal, index: number) {
     setViewer({
-      photos: meal.photos.map((p) => ({ id: p.id })),
+      photos: meal.photos.map((p) => ({ id: p.id, rotation: p.rotation })),
       index,
     });
+  }
+
+  function handlePhotoRotate(photoId: string, rotation: number) {
+    setMeals((prev) =>
+      prev.map((meal) => ({
+        ...meal,
+        photos: meal.photos.map((p) =>
+          p.id === photoId ? { ...p, rotation } : p,
+        ),
+      })),
+    );
   }
 
   function logout() {
@@ -390,6 +401,8 @@ export function TimelinePage() {
           photos={viewer.photos}
           initialIndex={viewer.index}
           onClose={() => setViewer(null)}
+          canRotate={role === "owner"}
+          onRotate={handlePhotoRotate}
         />
       )}
     </>

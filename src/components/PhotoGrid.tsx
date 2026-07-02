@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 const MAX_VISIBLE = 4;
 
 interface PhotoGridProps {
-  photos: { id: string }[];
+  photos: { id: string; rotation?: number }[];
   onPhotoClick: (index: number) => void;
   className?: string;
 }
@@ -27,6 +27,7 @@ export function PhotoGrid({ photos, onPhotoClick, className }: PhotoGridProps) {
       >
         <AuthPhoto
           id={photos[0].id}
+          rotation={photos[0].rotation ?? 0}
           className="aspect-[16/10] w-full object-cover"
         />
       </button>
@@ -63,6 +64,7 @@ export function PhotoGrid({ photos, onPhotoClick, className }: PhotoGridProps) {
           >
             <AuthPhoto
               id={photo.id}
+              rotation={photo.rotation ?? 0}
               className="h-full w-full object-cover"
             />
             {isLastWithOverflow && (

@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import { fetchAuthPhotoBlob } from "@/components/AuthPhoto";
@@ -9,19 +9,38 @@ import {
   CarouselItem,
   useCarousel,
 } from "@/components/ui/carousel";
+import { updatePhoto } from "@/lib/api";
 
 export interface PhotoViewerItem {
   id: string;
   src?: string;
+  rotation?: number;
 }
 
 interface PhotoViewerProps {
   photos: PhotoViewerItem[];
   initialIndex?: number;
   onClose: () => void;
+  /** When true, an owner-only rotate control is shown. */
+  canRotate?: boolean;
+  /** Called after a rotation is persisted, so parents can sync their state. */
+  onRotate?: (photoId: string, rotation: number) => void;
 }
 
-function PhotoSlide({ src, alt }: { src: string; alt: string }) {
+function normalizeRotation(rotation: number): number {
+  return (((Math.round(rotation / 90) * 90) % 360) + 360) % 360;
+}
+
+function PhotoSlide({
+  src,
+  alt,
+  rotation,
+}: {
+  src: string;
+  alt: string;
+  rotation: number;
+}) {
+  const isSide = rotation % 180 !== 0;
   return (
     <div className="flex h-full w-full items-center justify-center">
       <TransformWrapper
@@ -39,11 +58,48 @@ function PhotoSlide({ src, alt }: { src: string; alt: string }) {
           <img
             src={src}
             alt={alt}
-            className="max-h-full max-w-full object-contain"
+            className="object-contain transition-transform duration-200"
+            style={{
+              transform: `rotate(${rotation}deg)`,
+              maxWidth: isSide ? "100dvh" : "100vw",
+              maxHeight: isSide ? "100vw" : "100dvh",
+            }}
             draggable={false}
           />
         </TransformComponent>
       </TransformWrapper>
+    </div>
+  );
+}
+
+function RotateControl({
+  photos,
+  rotations,
+  saving,
+  onRotate,
+}: {
+  photos: PhotoViewerItem[];
+  rotations: Record<string, number>;
+  saving: boolean;
+  onRotate: (index: number) => void;
+}) {
+  const { selectedIndex } = useCarousel();
+  const photo = photos[selectedIndex];
+  if (!photo) return null;
+  const rotation = rotations[photo.id] ?? photo.rotation ?? 0;
+  return (
+    <div className="absolute bottom-6 left-1/2 z-20 -translate-x-1/2 safe-bottom">
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-11 gap-2 rounded-full bg-black/50 px-5 text-white hover:bg-black/70 hover:text-white disabled:opacity-60"
+        onClick={() => onRotate(selectedIndex)}
+        disabled={saving}
+        aria-label="Rotate photo"
+      >
+        <RotateCw className="h-5 w-5" />
+        {saving ? "Saving…" : `Rotate${rotation ? ` (${rotation}°)` : ""}`}
+      </Button>
     </div>
   );
 }
@@ -61,9 +117,11 @@ function PhotoCounter({ total }: { total: number }) {
 function AuthenticatedSlide({
   photo,
   index,
+  rotation,
 }: {
   photo: PhotoViewerItem;
   index: number;
+  rotation: number;
 }) {
   const [src, setSrc] = useState<string | null>(photo.src ?? null);
 
@@ -101,14 +159,41 @@ function AuthenticatedSlide({
     );
   }
 
-  return <PhotoSlide src={src} alt={`Photo ${index + 1}`} />;
+  return (
+    <PhotoSlide src={src} alt={`Photo ${index + 1}`} rotation={rotation} />
+  );
 }
 
 export function PhotoViewer({
   photos,
   initialIndex = 0,
   onClose,
+  canRotate = false,
+  onRotate,
 }: PhotoViewerProps) {
+  const [rotations, setRotations] = useState<Record<string, number>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const handleRotate = useCallback(
+    async (index: number) => {
+      const photo = photos[index];
+      if (!photo || savingId) return;
+      const current = rotations[photo.id] ?? photo.rotation ?? 0;
+      const next = normalizeRotation(current + 90);
+      setRotations((prev) => ({ ...prev, [photo.id]: next }));
+      setSavingId(photo.id);
+      try {
+        await updatePhoto(photo.id, { rotation: next });
+        onRotate?.(photo.id, next);
+      } catch {
+        setRotations((prev) => ({ ...prev, [photo.id]: current }));
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [photos, rotations, savingId, onRotate],
+  );
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -150,10 +235,22 @@ export function PhotoViewer({
         <CarouselContent className="h-[100dvh]">
           {photos.map((photo, index) => (
             <CarouselItem key={photo.id} className="h-[100dvh]">
-              <AuthenticatedSlide photo={photo} index={index} />
+              <AuthenticatedSlide
+                photo={photo}
+                index={index}
+                rotation={rotations[photo.id] ?? photo.rotation ?? 0}
+              />
             </CarouselItem>
           ))}
         </CarouselContent>
+        {canRotate && (
+          <RotateControl
+            photos={photos}
+            rotations={rotations}
+            saving={savingId !== null}
+            onRotate={handleRotate}
+          />
+        )}
       </Carousel>
     </div>
   );

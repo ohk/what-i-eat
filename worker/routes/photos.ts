@@ -25,7 +25,7 @@ async function getPhotoRow(
 ): Promise<MealPhoto | null> {
   return db
     .prepare(
-      "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order FROM meal_photos WHERE id = ?",
+      "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order, rotation FROM meal_photos WHERE id = ?",
     )
     .bind(id)
     .first<MealPhoto>();
@@ -64,14 +64,21 @@ photos.patch("/:id", async (c) => {
   const body = await c.req.json<{
     photo_taken_at?: string;
     display_order?: number;
+    rotation?: number;
   }>();
 
+  const rotation =
+    body.rotation === undefined
+      ? row.rotation
+      : ((Math.round(body.rotation / 90) * 90) % 360 + 360) % 360;
+
   await c.env.DB.prepare(
-    "UPDATE meal_photos SET photo_taken_at = ?, display_order = ? WHERE id = ?",
+    "UPDATE meal_photos SET photo_taken_at = ?, display_order = ?, rotation = ? WHERE id = ?",
   )
     .bind(
       body.photo_taken_at ?? row.photo_taken_at,
       body.display_order ?? row.display_order,
+      rotation,
       photoId,
     )
     .run();

@@ -31,6 +31,7 @@ export interface MealPhoto {
   r2_key: string;
   photo_taken_at: string;
   display_order: number;
+  rotation: number;
 }
 
 export interface MealWithPhotos extends MealEntry {

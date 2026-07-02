@@ -6,10 +6,17 @@ interface AuthPhotoProps {
   id: string;
   alt?: string;
   className?: string;
+  rotation?: number;
   onClick?: (e: React.MouseEvent) => void;
 }
 
-export function AuthPhoto({ id, alt = "", className, onClick }: AuthPhotoProps) {
+export function AuthPhoto({
+  id,
+  alt = "",
+  className,
+  rotation = 0,
+  onClick,
+}: AuthPhotoProps) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,6 +59,7 @@ export function AuthPhoto({ id, alt = "", className, onClick }: AuthPhotoProps) 
       src={src}
       alt={alt}
       className={className}
+      style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
       onClick={onClick}
       draggable={false}
     />

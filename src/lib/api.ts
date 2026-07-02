@@ -9,6 +9,7 @@ export interface MealPhoto {
   r2_key: string;
   photo_taken_at: string;
   display_order: number;
+  rotation: number;
 }
 
 export interface Meal {
@@ -182,7 +183,7 @@ export async function addPhotos(mealId: string, form: FormData): Promise<Meal> {
 
 export async function updatePhoto(
   id: string,
-  data: { photo_taken_at?: string; display_order?: number },
+  data: { photo_taken_at?: string; display_order?: number; rotation?: number },
 ): Promise<MealPhoto> {
   return apiFetch(`/api/photos/${id}`, {
     method: "PATCH",
