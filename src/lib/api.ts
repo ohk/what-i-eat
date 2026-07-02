@@ -17,9 +17,31 @@ export interface Meal {
   meal_type: string;
   user_notes: string | null;
   dietitian_notes: string | null;
+  ai_analysis: string | null;
+  ai_analyzed_at: string | null;
   created_at: string;
   updated_at: string;
   photos: MealPhoto[];
+}
+
+export interface MealAiAnalysis {
+  description: string;
+  items: string[];
+  plate: { veggie: number; protein: number; grain: number; other: number };
+  macros: { carb: number; protein: number; fat: number };
+  dominant_macro: "carb" | "protein" | "fat";
+  balance: string;
+  balance_score: number;
+  recommendations: string[];
+}
+
+export function parseMealAnalysis(meal: Meal): MealAiAnalysis | null {
+  if (!meal.ai_analysis) return null;
+  try {
+    return JSON.parse(meal.ai_analysis) as MealAiAnalysis;
+  } catch {
+    return null;
+  }
 }
 
 export function getAccessKey(): string | null {
@@ -130,6 +152,10 @@ export async function updateMeal(
 
 export async function deleteMeal(id: string): Promise<void> {
   await apiFetch(`/api/meals/${id}`, { method: "DELETE" });
+}
+
+export async function analyzeMeal(id: string): Promise<Meal> {
+  return apiFetch(`/api/meals/${id}/analyze`, { method: "POST" });
 }
 
 export async function addPhotos(mealId: string, form: FormData): Promise<Meal> {

@@ -16,6 +16,8 @@ export interface MealEntry {
   meal_type: string;
   user_notes: string | null;
   dietitian_notes: string | null;
+  ai_analysis: string | null;
+  ai_analyzed_at: string | null;
   created_at: string;
   updated_at: string;
 }

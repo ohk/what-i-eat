@@ -8,6 +8,7 @@ import {
 } from "../lib/db";
 import { parseMealType, parseMealTypeFromJson } from "../lib/meal-type";
 import { resolveImageMimeType } from "../lib/image-mime";
+import { analyzeMealPhotos } from "../lib/meal-analyze";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -208,6 +209,65 @@ meals.post("/:id/photos", async (c) => {
 
   const meal = await getMeal(c.env.DB, mealId);
   return c.json(meal, 201);
+});
+
+meals.post("/:id/analyze", async (c) => {
+  if (c.get("role") !== "owner") {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const mealId = c.req.param("id");
+  const existing = await getMeal(c.env.DB, mealId);
+  if (!existing) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  if (!existing.photos.length) {
+    return c.json({ error: "This meal has no photos to analyze." }, 400);
+  }
+
+  try {
+    const images = [];
+    for (const photo of existing.photos) {
+      const object = await c.env.PHOTOS.get(photo.r2_key);
+      if (!object) continue;
+      images.push({
+        bytes: new Uint8Array(await object.arrayBuffer()),
+        mimeType: object.httpMetadata?.contentType ?? "image/jpeg",
+      });
+    }
+
+    if (!images.length) {
+      return c.json({ error: "Could not load any photos for this meal." }, 400);
+    }
+
+    const analysis = await analyzeMealPhotos(c.env.AI, images);
+    const now = new Date().toISOString();
+
+    await c.env.DB.prepare(
+      "UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, updated_at = ? WHERE id = ?",
+    )
+      .bind(JSON.stringify(analysis), now, now, mealId)
+      .run();
+
+    const meal = await getMeal(c.env.DB, mealId);
+    return c.json(meal);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("agree")) {
+      return c.json(
+        {
+          error:
+            "Workers AI needs a one-time model license acceptance. Retry in a few seconds.",
+        },
+        422,
+      );
+    }
+    return c.json(
+      { error: message || "AI analysis failed. Try again." },
+      422,
+    );
+  }
 });
 
 export default meals;

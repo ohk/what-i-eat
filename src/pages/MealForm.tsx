@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   addPhotos,
+  analyzeMeal,
   createMeal,
   deleteMeal,
   deletePhoto,
@@ -50,6 +51,7 @@ export function MealFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(() => new Date());
   const [time, setTime] = useState(() => format(new Date(), "HH:mm"));
@@ -162,6 +164,8 @@ export function MealFormPage() {
     setSaving(true);
     setError(null);
     try {
+      let mealId: string;
+      let hasPhotosToAnalyze: boolean;
       if (isEdit && id) {
         await updateMeal(id, {
           eaten_at: buildEatenAt(),
@@ -176,6 +180,9 @@ export function MealFormPage() {
           }
           await addPhotos(id, form);
         }
+        mealId = id;
+        hasPhotosToAnalyze =
+          pendingPhotos.length > 0 || existingPhotos.length > 0;
       } else {
         const form = new FormData();
         form.append("eaten_at", buildEatenAt());
@@ -185,8 +192,23 @@ export function MealFormPage() {
           form.append("photos", p.file);
           form.append("photo_taken_at", p.takenAt);
         }
-        await createMeal(form);
+        const created = await createMeal(form);
+        mealId = created.id;
+        hasPhotosToAnalyze = created.photos.length > 0;
       }
+
+      if (hasPhotosToAnalyze) {
+        setAnalyzing(true);
+        try {
+          await analyzeMeal(mealId);
+        } catch {
+          // Analysis is best-effort: the meal is saved regardless, and it
+          // can be re-analyzed later from the timeline.
+        } finally {
+          setAnalyzing(false);
+        }
+      }
+
       navigate("/meals");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -446,7 +468,11 @@ export function MealFormPage() {
             className="h-12 w-full rounded-xl text-base font-semibold"
             disabled={saving}
           >
-            {saving ? "Saving…" : "Save meal"}
+            {analyzing
+              ? "Analyzing photos…"
+              : saving
+                ? "Saving…"
+                : "Save meal"}
           </Button>
         </form>
 

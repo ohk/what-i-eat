@@ -1,9 +1,10 @@
 import { format, parseISO } from "date-fns";
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { CoreMetricsBar } from "@/components/CoreMetricsBar";
+import { MealAiNotes } from "@/components/MealAiNotes";
 import { PhotoGrid } from "@/components/PhotoGrid";
 import { PhotoViewer, type PhotoViewerItem } from "@/components/PhotoViewer";
 import { Badge } from "@/components/ui/badge";
@@ -11,9 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  analyzeMeal,
   clearAccessKey,
   getRole,
   listMeals,
+  parseMealAnalysis,
   updateMeal,
   type Meal,
 } from "@/lib/api";
@@ -24,8 +27,10 @@ function MealRow({
   role,
   draftNotes,
   savingId,
+  analyzingId,
   onDraftChange,
   onSaveNotes,
+  onReanalyze,
   onEdit,
   onPhotoClick,
 }: {
@@ -33,11 +38,15 @@ function MealRow({
   role: "owner" | "dietitian";
   draftNotes: string;
   savingId: string | null;
+  analyzingId: string | null;
   onDraftChange: (value: string) => void;
   onSaveNotes: () => void;
+  onReanalyze: () => void;
   onEdit: () => void;
   onPhotoClick: (index: number) => void;
 }) {
+  const analysis = parseMealAnalysis(meal);
+  const isAnalyzing = analyzingId === meal.id;
   return (
     <div
       className={`inset-group-row px-4 py-3 ${role === "owner" ? "active:bg-muted/40" : ""}`}
@@ -60,6 +69,27 @@ function MealRow({
 
       {meal.user_notes && (
         <p className="text-sm leading-relaxed text-foreground">{meal.user_notes}</p>
+      )}
+
+      {analysis && <MealAiNotes analysis={analysis} />}
+
+      {role === "owner" && meal.photos.length > 0 && (
+        <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+            disabled={isAnalyzing}
+            onClick={onReanalyze}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {isAnalyzing
+              ? "Analyzing…"
+              : analysis
+                ? "Re-analyze"
+                : "Analyze with AI"}
+          </Button>
+        </div>
       )}
 
       {role === "dietitian" ? (
@@ -97,6 +127,7 @@ export function TimelinePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [viewer, setViewer] = useState<{
     photos: PhotoViewerItem[];
@@ -134,6 +165,18 @@ export function TimelinePage() {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function reanalyzeMeal(mealId: string) {
+    setAnalyzingId(mealId);
+    try {
+      const updated = await analyzeMeal(mealId);
+      setMeals((prev) => prev.map((m) => (m.id === mealId ? updated : m)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Analysis failed");
+    } finally {
+      setAnalyzingId(null);
     }
   }
 
@@ -215,6 +258,7 @@ export function TimelinePage() {
                       role={role!}
                       draftNotes={draftNotes[meal.id] ?? ""}
                       savingId={savingId}
+                      analyzingId={analyzingId}
                       onDraftChange={(value) =>
                         setDraftNotes((prev) => ({
                           ...prev,
@@ -222,6 +266,7 @@ export function TimelinePage() {
                         }))
                       }
                       onSaveNotes={() => saveDietitianNotes(meal.id)}
+                      onReanalyze={() => reanalyzeMeal(meal.id)}
                       onEdit={() => navigate(`/meals/${meal.id}/edit`)}
                       onPhotoClick={(index) => openViewer(meal, index)}
                     />

@@ -3,7 +3,7 @@ import type { MealEntry, MealPhoto, MealWithPhotos } from "../types";
 export async function listMeals(db: D1Database): Promise<MealWithPhotos[]> {
   const { results: entries } = await db
     .prepare(
-      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
     )
     .all<MealEntry>();
 
@@ -39,7 +39,7 @@ export async function getMeal(
 ): Promise<MealWithPhotos | null> {
   const entry = await db
     .prepare(
-      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, created_at, updated_at FROM meal_entries WHERE id = ?",
+      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries WHERE id = ?",
     )
     .bind(id)
     .first<MealEntry>();
