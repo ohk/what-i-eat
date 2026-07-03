@@ -40,7 +40,7 @@ export function WeekMosaic({ days, onPhotoClick }: WeekMosaicProps) {
                   <AuthPhoto
                     id={photo.id}
                     rotation={photo.rotation}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-contain"
                     loadingClassName="h-full w-full"
                   />
                 </button>
