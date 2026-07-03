@@ -10,6 +10,7 @@ import { ProgressPage } from "@/pages/Progress";
 import { SettingsPage } from "@/pages/Settings";
 import { TimelinePage } from "@/pages/Timeline";
 import { UnlockPage } from "@/pages/Unlock";
+import { WeekViewPage } from "@/pages/WeekView";
 import { WeeklyReportPage } from "@/pages/WeeklyReport";
 import { getAccessKey } from "@/lib/api";
 import "./index.css";
@@ -34,6 +35,7 @@ function AppRoutes() {
           }
         >
           <Route path="/meals" element={<TimelinePage />} />
+          <Route path="/week" element={<WeekViewPage />} />
           <Route path="/meals/new" element={<MealFormPage />} />
           <Route path="/meals/:id/edit" element={<MealFormPage />} />
           <Route path="/inbody" element={<InBodyListPage />} />

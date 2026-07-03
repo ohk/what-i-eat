@@ -8,9 +8,13 @@ import { VitePWA } from "vite-plugin-pwa";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     __APP_BUILD_TIMESTAMP__: JSON.stringify(Math.floor(Date.now() / 1000)),
+    // Dev-only auth bypass. `command` is "serve" for `vite` (dev) and "build"
+    // for the production `vite build` used by `npm run deploy`, so this is
+    // statically replaced with `false` in production and dead-code eliminated.
+    __DEV_AUTH_BYPASS__: JSON.stringify(command === "serve"),
   },
   plugins: [
     react(),
@@ -60,4 +64,4 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-});
+}));

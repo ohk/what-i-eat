@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 16;
+const MINOR = 17;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,14 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.17",
+    date: "2026-07-02",
+    changes: [
+      "New full-screen Week view shows a whole week of your meal photos at a glance, with three switchable layouts: Mosaic, Strips, and Columns.",
+      "Open it from the grid button on the Meals screen, swipe between weeks, and tap any photo to open it full-screen.",
+    ],
+  },
   {
     version: "0.16",
     date: "2026-07-02",

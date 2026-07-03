@@ -42,11 +42,19 @@ export async function validateKey(
     return null;
   }
   const { OWNER_ACCESS_KEY, DIETITIAN_ACCESS_KEY } = c.env;
-  if (await timingSafeEqual(key, OWNER_ACCESS_KEY)) {
+  if (OWNER_ACCESS_KEY && (await timingSafeEqual(key, OWNER_ACCESS_KEY))) {
     return "owner";
   }
-  if (await timingSafeEqual(key, DIETITIAN_ACCESS_KEY)) {
+  if (
+    DIETITIAN_ACCESS_KEY &&
+    (await timingSafeEqual(key, DIETITIAN_ACCESS_KEY))
+  ) {
     return "dietitian";
+  }
+  // Dev-only fallback: under the local dev server, treat any request as the
+  // owner so you don't need an access key. Stripped from production builds.
+  if (__DEV_AUTH_BYPASS__) {
+    return "owner";
   }
   return null;
 }

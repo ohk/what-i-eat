@@ -47,8 +47,16 @@ export function parseMealAnalysis(meal: Meal): MealAiAnalysis | null {
   }
 }
 
+/**
+ * Placeholder key used only under the dev server so the app is usable without
+ * a real access key. The dev-only worker bypass accepts any key as the owner.
+ */
+const DEV_ACCESS_KEY = "dev-bypass";
+
 export function getAccessKey(): string | null {
-  return localStorage.getItem(ACCESS_KEY_STORAGE);
+  const stored = localStorage.getItem(ACCESS_KEY_STORAGE);
+  if (stored) return stored;
+  return __DEV_AUTH_BYPASS__ ? DEV_ACCESS_KEY : null;
 }
 
 export function setAccessKey(key: string, role: Role) {
@@ -58,7 +66,8 @@ export function setAccessKey(key: string, role: Role) {
 
 export function getRole(): Role | null {
   const role = localStorage.getItem(ROLE_STORAGE);
-  return role === "owner" || role === "dietitian" ? role : null;
+  if (role === "owner" || role === "dietitian") return role;
+  return __DEV_AUTH_BYPASS__ ? "owner" : null;
 }
 
 export function clearAccessKey() {

@@ -1,5 +1,5 @@
 import { format, parseISO } from "date-fns";
-import { Plus, Search, Sparkles, X } from "lucide-react";
+import { LayoutGrid, Plus, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
@@ -326,6 +326,16 @@ export function TimelinePage() {
         showUnits
         action={
           <div className="flex items-center gap-2">
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label="Week of photos"
+            >
+              <Link to="/week">
+                <LayoutGrid className="h-5 w-5" />
+              </Link>
+            </Button>
             <Badge variant="outline" className="capitalize">
               {role}
             </Badge>

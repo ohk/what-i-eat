@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 declare const __APP_BUILD_TIMESTAMP__: number;
+declare const __DEV_AUTH_BYPASS__: boolean;
 
 declare module "heic2any" {
   interface Heic2AnyOptions {
