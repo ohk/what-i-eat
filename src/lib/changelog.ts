@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 18;
+const MINOR = 19;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,15 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.19",
+    date: "2026-07-04",
+    changes: [
+      "AI meal analysis now reads your notes and excludes food you skipped or left on the plate.",
+      "Calorie estimates are computed from macro grams (4/4/9) for more consistent kcal totals.",
+      "Re-analyze a meal from the timeline to refresh older entries with the improved analysis.",
+    ],
+  },
   {
     version: "0.18",
     date: "2026-07-02",

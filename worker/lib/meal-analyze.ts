@@ -5,11 +5,11 @@ const KIMI_K26_MODEL = "@cf/moonshotai/kimi-k2.6";
 
 export const MEAL_ANALYZE_PROMPT = `You are a nutrition assistant looking at one or more photos of a single meal (the photos show the same meal from different angles or its separate dishes).
 
-Describe what is on the plate, then estimate the composition. All numbers are rough visual estimates, not precise measurements.
+Estimate what the person ACTUALLY CONSUMED — not everything visible on the plate. All numbers are rough visual estimates, not precise measurements.
 
 Return ONLY valid JSON with exactly this shape:
 {
-  "description": "1-3 sentence description of the meal and the main foods you see",
+  "description": "1-3 sentence description of what was actually eaten",
   "items": ["food 1", "food 2"],
   "plate": { "veggie": number, "protein": number, "grain": number, "other": number },
   "macros": { "carb": number, "protein": number, "fat": number },
@@ -22,10 +22,12 @@ Return ONLY valid JSON with exactly this shape:
 }
 
 Rules:
-- "plate" values are percentages of the plate by volume and MUST sum to 100 (use "other" for fruit, dairy, sauces, fats, drinks, or anything that is not vegetable/protein/grain).
-- "macros" values are the estimated percentage of calories from each macronutrient and MUST sum to 100.
-- "macros_grams" are the estimated grams of each macronutrient in the whole meal (rough visual estimates).
-- "calories_kcal" is the estimated total energy of the meal in kilocalories (rough visual estimate).
+- "items" lists only foods actually consumed. Exclude anything the user says they skipped, left, did not eat, or only partially ate.
+- User notes (when provided) override the photos. Do not add foods from notes unless the user clearly says they ate them. Ignore negations like "didn't eat the rice" or "skipped the bread".
+- "plate" values are percentages of consumed food by volume and MUST sum to 100 (use "other" for fruit, dairy, sauces, fats, drinks, or anything that is not vegetable/protein/grain).
+- "macros_grams" are estimated grams of carbs, protein, and fat in the consumed portion only.
+- "calories_kcal" MUST equal 4 × carbs_g + 4 × protein_g + 9 × fat_g (round to nearest integer).
+- "macros" values are calorie-percent from each macronutrient and MUST sum to 100; derive from macros_grams and calories_kcal.
 - "dominant_macro" is whichever of carb/protein/fat is highest in "macros".
 - "balance_score" is an integer from 1 (poorly balanced) to 5 (very balanced).
 - Provide 1-3 short, practical "recommendations".
@@ -80,6 +82,33 @@ function pickStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
+function computeCaloriesFromGrams(grams: {
+  carb: number;
+  protein: number;
+  fat: number;
+}): number {
+  return grams.carb * 4 + grams.protein * 4 + grams.fat * 9;
+}
+
+function computeMacroPercentsFromGrams(grams: {
+  carb: number;
+  protein: number;
+  fat: number;
+}): MealAnalysis["macros"] {
+  const carbKcal = grams.carb * 4;
+  const proteinKcal = grams.protein * 4;
+  const fatKcal = grams.fat * 9;
+  const total = carbKcal + proteinKcal + fatKcal;
+  if (total <= 0) {
+    return { carb: 0, protein: 0, fat: 0 };
+  }
+  return {
+    carb: Math.round((carbKcal / total) * 100),
+    protein: Math.round((proteinKcal / total) * 100),
+    fat: Math.round((fatKcal / total) * 100),
+  };
+}
+
 function normalizeDominantMacro(
   value: unknown,
   macros: MealAnalysis["macros"],
@@ -126,11 +155,6 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
     recommendations: pickStringArray(raw.recommendations),
   };
 
-  const calories = pickNumber(raw.calories_kcal);
-  if (calories > 0) {
-    analysis.calories_kcal = Math.round(calories);
-  }
-
   const gramsRaw = raw.macros_grams as Record<string, unknown> | undefined;
   if (gramsRaw && typeof gramsRaw === "object") {
     const grams = {
@@ -144,15 +168,43 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
         protein: Math.round(grams.protein),
         fat: Math.round(grams.fat),
       };
+      const computedKcal = computeCaloriesFromGrams(analysis.macros_grams);
+      if (computedKcal > 0) {
+        analysis.calories_kcal = Math.round(computedKcal);
+        analysis.macros = computeMacroPercentsFromGrams(analysis.macros_grams);
+        analysis.dominant_macro = normalizeDominantMacro(
+          raw.dominant_macro,
+          analysis.macros,
+        );
+      }
+    }
+  }
+
+  if (!analysis.calories_kcal) {
+    const calories = pickNumber(raw.calories_kcal);
+    if (calories > 0) {
+      analysis.calories_kcal = Math.round(calories);
     }
   }
 
   return analysis;
 }
 
+function buildAnalysisUserText(userNotes?: string | null): string {
+  const trimmed = userNotes?.trim();
+  if (!trimmed) {
+    return "Analyze this meal and return only the JSON object.";
+  }
+  return `Analyze this meal and return only the JSON object.
+
+User notes (authoritative — only count food actually consumed; exclude anything they skipped or did not eat):
+${trimmed}`;
+}
+
 async function runKimiMealAnalysis(
   ai: Ai,
   images: MealAnalysisImage[],
+  userNotes?: string | null,
 ): Promise<string> {
   const userContent = [
     ...images.map((img) => ({
@@ -164,7 +216,7 @@ async function runKimiMealAnalysis(
     })),
     {
       type: "text" as const,
-      text: "Analyze this meal and return only the JSON object.",
+      text: buildAnalysisUserText(userNotes),
     },
   ];
 
@@ -186,13 +238,14 @@ async function runKimiMealAnalysis(
 export async function analyzeMealPhotos(
   ai: Ai,
   images: MealAnalysisImage[],
+  userNotes?: string | null,
 ): Promise<MealAnalysis> {
   const usable = images.filter((img) => !isHeicMimeType(img.mimeType));
   if (!usable.length) {
     throw new Error("No analyzable photos found for this meal.");
   }
 
-  const raw = await runKimiMealAnalysis(ai, usable);
+  const raw = await runKimiMealAnalysis(ai, usable, userNotes);
   if (!raw) {
     throw new Error("AI returned no content. Try again.");
   }

@@ -397,7 +397,7 @@ export function MealFormPage() {
                 id="notes"
                 value={userNotes}
                 onChange={(e) => setUserNotes(e.target.value)}
-                placeholder="What did you eat?"
+                placeholder="What did you eat? Note anything you skipped or left on the plate."
                 className="min-h-[100px] resize-none rounded-xl border-0 bg-muted"
               />
             </div>

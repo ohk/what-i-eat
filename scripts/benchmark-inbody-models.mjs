@@ -1,20 +1,33 @@
+// Compares Cloudflare Workers AI vision models at extracting metrics from an
+// InBody scan image.
+//
+// Usage:
+//   node scripts/benchmark-inbody-models.mjs <image-path> [truth.json]
+//
+// <image-path>  Path to an InBody result image (png/jpg).
+// [truth.json]  Optional JSON with the known-correct values to score against:
+//   {
+//     "weight_lb": 0, "skeletal_muscle_mass_lb": 0, "body_fat_mass_lb": 0,
+//     "body_fat_percent": 0, "bmi": 0, "visceral_fat_level": 0,
+//     "year": 2026, "month": 7, "day": 1
+//   }
+//   Provide your own scan + values — no personal data is bundled with the repo.
 import { readFileSync } from "fs";
 import { getPlatformProxy } from "wrangler";
 
-const IMAGE_PATH =
-  "/Users/ohkamisli/.cursor/projects/Users-ohkamisli-what-i-eat/assets/IMG_5789-58817712-482c-45a1-a67c-5e1568c6486f.png";
+const IMAGE_PATH = process.argv[2];
+const TRUTH_PATH = process.argv[3];
 
-const TRUTH = {
-  weight_lb: 322.7,
-  skeletal_muscle_mass_lb: 94.8,
-  body_fat_mass_lb: 157.4,
-  body_fat_percent: 48.8,
-  bmi: 49.1,
-  visceral_fat_level: 20,
-  year: 2026,
-  month: 7,
-  day: 1,
-};
+if (!IMAGE_PATH) {
+  console.error(
+    "Usage: node scripts/benchmark-inbody-models.mjs <image-path> [truth.json]",
+  );
+  process.exit(1);
+}
+
+const TRUTH = TRUTH_PATH
+  ? JSON.parse(readFileSync(TRUTH_PATH, "utf8"))
+  : null;
 
 const EXTRACT_PROMPT = `You are reading an InBody body composition result printout (e.g. InBody 570). The sheet uses US units (lb, lbs).
 
@@ -81,7 +94,7 @@ function closeEnough(got, expected, tol) {
 }
 
 function scoreResult(parsed) {
-  if (!parsed) return { score: 0, fields: {} };
+  if (!parsed || !TRUTH) return { score: 0, fields: {}, parsed };
 
   const fields = {
     weight_lb: closeEnough(parsed.weight_lb, TRUTH.weight_lb, 1),
@@ -273,7 +286,6 @@ try {
       const { raw, ms } = await runModel(env.AI, id, bytes, dataUri);
       const parsed = parseJsonBlock(raw);
       const { score, fields } = scoreResult(parsed);
-      const parsed = parseJsonBlock(raw);
       const rawPreview =
         typeof raw === "string"
           ? raw.slice(0, 180).replace(/\s+/g, " ")

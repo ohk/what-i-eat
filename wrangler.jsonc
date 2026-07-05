@@ -10,16 +10,15 @@
 	"assets": {
 		"not_found_handling": "single-page-application"
 	},
-	"routes": [
-		{
-			"pattern": "what-i-ate.ohkamisli.dev",
-			"custom_domain": true
-		}
-	],
+	// To serve on a custom domain, add a "routes" block here, e.g.:
+	// "routes": [{ "pattern": "app.example.com", "custom_domain": true }],
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "food-tracker-db",
+			// Resource identifier (not a secret). Required so `wrangler deploy`
+			// works in CI / Cloudflare Workers Builds. Replace with your own
+			// database_id from `wrangler d1 create food-tracker-db`.
 			"database_id": "83749bcb-be42-4124-93bb-5f18836de34f",
 			"migrations_dir": "migrations"
 		}

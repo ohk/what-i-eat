@@ -201,35 +201,73 @@ npm run deploy
 
 ---
 
-## GitHub auto-deploy (optional)
+## GitHub auto-deploy (Cloudflare Workers Builds)
+
+Connect the repo to Cloudflare once and every push to your production branch
+deploys automatically — no local `wrangler deploy` needed.
+
+### 1. One-time: create the backing resources
+
+Auto-deploy does **not** create D1/R2 for you. Create them once (either run
+`npm run setup` locally, or manually):
+
+```bash
+wrangler d1 create food-tracker-db     # copy the database_id
+wrangler r2 bucket create meal-photos
+```
+
+Put the real `database_id` in [`wrangler.jsonc`](../wrangler.jsonc) and commit it.
+The `database_id` is a resource identifier, **not a secret** — it is safe to
+commit and is required for `wrangler deploy` to run in CI.
+
+### 2. Connect the repo
 
 1. Push this repo to GitHub.
-2. Cloudflare dashboard → **Workers & Pages** → **Create** → **Connect to Git**.
-3. Select the repository.
+2. Cloudflare dashboard → **Workers & Pages** → **Create** → **Workers** →
+   **Connect to Git**.
+3. Select the repository and your production branch.
 4. **Build command:** `npm run build`
-5. **Deploy command:** `npx wrangler deploy`
-6. **Settings → Variables** → add encrypted:
-   - `OWNER_ACCESS_KEY`
-   - `DIETITIAN_ACCESS_KEY`
-7. Ensure `wrangler.jsonc` has the production `database_id` committed (not secrets).
+5. **Deploy command:** `npm run deploy:ci`
+   - This applies any new D1 migrations to the remote database and then runs
+     `wrangler deploy`. (Plain `wrangler deploy` does **not** run migrations.)
 
-Every push to the connected branch deploys automatically.
+### 3. Add the secrets
+
+Cloudflare dashboard → your Worker → **Settings → Variables and Secrets** →
+add as **Secret** (encrypted):
+
+- `OWNER_ACCESS_KEY`
+- `DIETITIAN_ACCESS_KEY`
+- *(optional)* `GEMINI_API_KEY`, `OPENAI_API_KEY` — external InBody vision
+- *(optional)* `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — push reminders
+
+Secrets are never read from git — set them only in the dashboard (or with
+`wrangler secret put`).
+
+### 4. Push to deploy
+
+```bash
+git add -A
+git commit -m "your change"
+git push
+```
+
+Every push to the connected branch builds, applies migrations, and deploys
+automatically. Watch progress under the Worker's **Deployments** tab.
 
 ---
 
 ## Custom domain
 
-Production URL: **https://what-i-ate.ohkamisli.dev**
-
-Configured in `wrangler.jsonc`:
+To serve on your own domain, add a `routes` block to `wrangler.jsonc`:
 
 ```jsonc
 "routes": [
-  { "pattern": "what-i-ate.ohkamisli.dev", "custom_domain": true }
+  { "pattern": "app.example.com", "custom_domain": true }
 ]
 ```
 
-Redeploy after changes: `npm run deploy`. Cloudflare creates the DNS record automatically when `ohkamisli.dev` is on the same account.
+Redeploy after changes: `npm run deploy`. Cloudflare creates the DNS record automatically when the domain is on the same account.
 
 The default `*.workers.dev` URL remains available as a fallback.
 

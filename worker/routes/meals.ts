@@ -291,7 +291,11 @@ meals.post("/:id/analyze", async (c) => {
       return c.json({ error: "Could not load any photos for this meal." }, 400);
     }
 
-    const analysis = await analyzeMealPhotos(c.env.AI, images);
+    const analysis = await analyzeMealPhotos(
+      c.env.AI,
+      images,
+      existing.user_notes,
+    );
     const now = new Date().toISOString();
 
     await c.env.DB.prepare(

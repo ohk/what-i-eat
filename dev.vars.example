@@ -1,6 +1,17 @@
+# Copy this file to `.dev.vars` for local development (never commit `.dev.vars`).
+# In production, set these with `wrangler secret put <NAME>` or in the
+# Cloudflare Workers Builds → Settings → Variables and Secrets.
+
+# Required — the two access keys that gate the app (no passwords).
 OWNER_ACCESS_KEY=
 DIETITIAN_ACCESS_KEY=
 
-# Optional — enable external vision models for InBody scan extraction
+# Optional — enable external vision models for InBody scan extraction.
 # GEMINI_API_KEY=
 # OPENAI_API_KEY=
+
+# Optional — enable Web Push meal reminders.
+# Generate a key pair with:  npx web-push generate-vapid-keys
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
+# VAPID_SUBJECT=mailto:you@example.com

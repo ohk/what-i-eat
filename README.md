@@ -86,7 +86,30 @@ npm run setup:keys
 npm run deploy
 ```
 
+**Auto-deploy from Git (recommended):** connect the repo in the Cloudflare
+dashboard (**Workers & Pages → Create → Connect to Git**) with build command
+`npm run build` and deploy command `npm run deploy:ci`. After that, every push
+to your production branch builds, applies D1 migrations, and deploys
+automatically. Full walkthrough in **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the full guide, GitHub auto-deploy, custom domains, and troubleshooting.
+
+## Pushing changes (dev workflow)
+
+1. Make your change and run it locally with `npm run dev`.
+2. If you added a `migrations/*.sql` file, apply it locally: `npm run migrate:local`.
+3. For any user-facing change, bump the version and add an entry at the top of
+   `src/lib/changelog.ts` (this powers the in-app "What's new" popup).
+4. Commit and push:
+
+   ```bash
+   git add -A
+   git commit -m "describe your change"
+   git push
+   ```
+
+   With Git auto-deploy connected, the push ships to production automatically.
+   Otherwise deploy manually with `npm run deploy`.
 
 ## Usage
 
@@ -104,6 +127,6 @@ https://your-app.workers.dev/?key=DIETITIAN_KEY_HERE
 
 Opening this URL validates the key, saves it in the browser session, removes `?key=` from the address bar, and goes straight to the meal timeline. She won't need to type the key manually.
 
-## Project location
+## License
 
-`~/what-i-eat`
+[MIT](LICENSE)
