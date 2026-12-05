@@ -9,7 +9,10 @@ interface WeekColumnsProps {
 
 export function WeekColumns({ days, onPhotoClick }: WeekColumnsProps) {
   return (
-    <div className="grid h-full grid-cols-7 gap-1.5">
+    <div
+      className="grid h-full gap-1.5"
+      style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}
+    >
       {days.map((day) => (
         <div key={day.date} className="flex min-h-0 min-w-0 flex-col gap-1.5">
           <div

@@ -32,7 +32,7 @@ function addDays(date: Date, days: number): Date {
  * kept so the week structure stays consistent across templates. Photos within a
  * day are ordered by the meal's eaten_at, then by the photo's display_order.
  */
-export function buildWeekPhotos(meals: Meal[], weekStart: Date): DayPhotos[] {
+export function buildWeekPhotos(meals: Meal[], weekStart: Date, length = 7): DayPhotos[] {
   const byDay = new Map<string, WeekPhoto[]>();
 
   const sortedMeals = [...meals].sort(
@@ -53,7 +53,7 @@ export function buildWeekPhotos(meals: Meal[], weekStart: Date): DayPhotos[] {
 
   const todayKey = format(new Date(), "yyyy-MM-dd");
 
-  return Array.from({ length: 7 }, (_, i) => {
+  return Array.from({ length }, (_, i) => {
     const date = addDays(weekStart, i);
     const key = format(date, "yyyy-MM-dd");
     return {

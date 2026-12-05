@@ -175,22 +175,23 @@ removes one. A good routine: the agent asks 3-4 of these each evening.
 
 ## Week review (for the dietitian, and readable by your agent)
 
-- `GET /api/reports/week?start=YYYY-MM-DD` — any day in the week works. Returns
-  the Monday–Sunday review:
-  - `goals[]` — each enabled goal with `met`/`evaluated` days, the week's
-    average `value`, and last week's numbers in `prev`.
+- `GET /api/reports/week?start=YYYY-MM-DD` — a rolling window: the 7 days from
+  `start` (default: 7 days before today) plus today when it follows. Stats use
+  the 7 complete days; today shows progress. Returns:
+  - `goals[]` — each enabled goal with `met`/`evaluated` days, the window's
+    average `value`, and the previous 7 days in `prev`.
   - `days[].goals` — per-day `{ value, met }` (met is `null` for today/no data).
   - `attention[]` — rule-based flags (`severity`, `category`, `title`,
     `detail`, `dates`, `meal_ids`): logging gaps, late meals, missed goals,
     symptoms, alcohol, intake spikes, weight changes.
   - `summary` — averages (kcal, macros, fiber, veg meals, water, steps, sleep,
     last-meal time…), `checkins`, meal `context`, and `goal_score`.
-  - `previous` — last week's summary for comparisons.
-  - `review.dietitian_note` — the dietitian's weekly feedback (act on it).
+  - `previous` — the previous 7 days' summary for comparisons.
+  - `review.dietitian_note` — the dietitian's latest feedback (act on it).
 - `PUT /api/reports/week/note` `{ "start", "note" }` — dietitian only.
 - `PUT /api/reports/week/reflection` (owner) — the client's own weekly
-  reflection, shown to the dietitian. Ask on Sunday:
-  `{ "start": "2026-11-30", "wins": "…", "struggles": "…", "adherence_self": 4, "focus_next": "…" }`
+  reflection on the last 7 days, shown to the dietitian (`start` optional):
+  `{ "wins": "…", "struggles": "…", "adherence_self": 4, "focus_next": "…" }`
 - `POST /api/reports/week/summary` `{ "start" }` — regenerates the AI summary.
-- `GET /api/reports/trends?weeks=8` — weekly aggregates for the last N weeks
+- `GET /api/reports/trends?weeks=8` — aggregates for the last N 7-day windows
   (goal %, intake, protein, fiber, late meals, steps, sleep, weight, check-ins).

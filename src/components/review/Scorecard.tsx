@@ -72,7 +72,7 @@ function Trend({ goal }: { goal: GoalWeek }) {
   const diff = goal.met / goal.evaluated - p.met / p.evaluated;
   const tone = Math.abs(diff) < 0.05 ? "text-muted-foreground" : diff > 0 ? "text-emerald-700" : "text-rose-700";
   return (
-    <span className={cn("text-xs tabular-nums", tone)} title={`Last week ${p.met}/${p.evaluated}`}>
+    <span className={cn("text-xs tabular-nums", tone)} title={`Previous 7 days ${p.met}/${p.evaluated}`}>
       {Math.abs(diff) < 0.05 ? "=" : diff > 0 ? "▲" : "▼"} {p.met}/{p.evaluated}
     </span>
   );
@@ -116,7 +116,7 @@ export function GoalScorecard({ review }: { review: WeekReview }) {
             ))}
             <th className="w-32 py-2 pl-4 text-left font-medium">Met</th>
             <th className="w-24 py-2 pl-2 text-left font-medium">Avg</th>
-            <th className="py-2 pl-2 pr-4 text-left font-medium">Last week</th>
+            <th className="py-2 pl-2 pr-4 text-left font-medium">Prev 7 days</th>
           </tr>
         </thead>
         <tbody>
@@ -124,7 +124,7 @@ export function GoalScorecard({ review }: { review: WeekReview }) {
             <tr key={g.key} className="border-t border-border/60">
               <td className="py-2 pl-4 pr-2">
                 <p className="font-medium leading-tight">{g.short}</p>
-                <p className="text-xs text-muted-foreground">{fmtGoalTarget(g)}{g.period === "week" ? " / week" : ""}</p>
+                <p className="text-xs text-muted-foreground">{fmtGoalTarget(g)}{g.period === "week" ? " / 7 days" : ""}</p>
               </td>
               {g.period === "day" ? (
                 days.map((d) => (
@@ -133,7 +133,7 @@ export function GoalScorecard({ review }: { review: WeekReview }) {
                   </td>
                 ))
               ) : (
-                <td colSpan={7} className="py-2">
+                <td colSpan={days.length} className="py-2">
                   <WeekGoalBar goal={g} />
                 </td>
               )}
@@ -158,7 +158,7 @@ export function GoalScorecard({ review }: { review: WeekReview }) {
   );
 }
 
-/** Big "how did the week go" number: share of goal-days met, vs last week. */
+/** Big "how did it go" number: share of goal-days met, vs the previous 7 days. */
 export function GoalScore({ review }: { review: WeekReview }) {
   const s = review.summary.goal_score;
   const prev = review.previous?.summary.goal_score.pct ?? null;
@@ -193,7 +193,7 @@ export function GoalScore({ review }: { review: WeekReview }) {
         </p>
         {diff != null && (
           <p className={cn("mt-0.5 text-xs font-medium", diff > 2 ? "text-emerald-700" : diff < -2 ? "text-rose-700" : "text-muted-foreground")}>
-            {diff > 0 ? "▲" : diff < 0 ? "▼" : "="} {Math.abs(diff)} pts vs last week ({prev}%)
+            {diff > 0 ? "▲" : diff < 0 ? "▼" : "="} {Math.abs(diff)} pts vs previous 7 days ({prev}%)
           </p>
         )}
       </div>

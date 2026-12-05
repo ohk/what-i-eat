@@ -51,7 +51,7 @@ export function EnergyChart({
     <ChartCard
       height={260}
       empty={!hasIntake && !hasBurned}
-      emptyLabel="No analyzed meals or energy data this week."
+      emptyLabel="No analyzed meals or energy data in these 7 days."
     >
       <ComposedChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} vertical={false} />

@@ -19,7 +19,7 @@ toward them during the day.
 ```
 
 - `direction`: `min` = reach at least `target`; `max` = stay at or under it.
-- `period`: `day` goals are checked each local day; `week` goals over Mon-Sun.
+- `period`: `day` goals are checked each local day; `week` goals over the 7 complete days of the review window.
 - `format: "time"`: `target` is minutes after local midnight (1200 = 20:00).
 - Ignore goals with `enabled: false`.
 
@@ -34,8 +34,8 @@ toward them during the day.
 | `steps` | steps per day (health data) | 8000 |
 | `sleep_h` | hours of sleep (health data) | 7 h |
 | `meals_logged` | meals logged per day (skipped meals count) | 3 |
-| `workouts_week` | workouts per week | 3 |
-| `alcohol_week` | drinks per week ≤ target (from check-ins) | off (4) |
+| `workouts_week` | workouts per 7 days | 3 |
+| `alcohol_week` | drinks per 7 days ≤ target (from check-ins) | off (4) |
 
 Where the owner stands **today** against every goal:
 `GET /api/reports/week` → the entry in `days[]` with `is_today: true` →
@@ -56,7 +56,7 @@ Returns the full goal list.
 ## Daily check-in
 
 One record per local day. The dietitian sees these next to the food diary,
-and they feed the "How the week felt" panel and attention flags.
+and they feed the "How the days felt" panel and attention flags.
 
 `PUT /api/checkins/YYYY-MM-DD` (owner). Only the fields you send change;
 send `null` to clear one.

@@ -1,28 +1,33 @@
 # Week review and trends
 
 The dietitian's main screen, as JSON. It is also the best single call for an
-agent that wants "how is today / this week going": meals grouped by local day,
+agent that wants "how are today and the last 7 days going": meals grouped by local day,
 totals, goal status, health data, check-ins and flags in one response.
 
 ## `GET /api/reports/week?start=YYYY-MM-DD`
 
-`start` is any day in the wanted week (default: this week). Weeks run
-Monday-Sunday in the view zone: `tz=` or `X-Timezone`, else where the owner
-is now (see [time rules](/llms/getting-started.md#conventions)).
+The review is a **rolling window**, not a calendar week. `start` is its first
+day; the default is 7 days before today. The window holds the 7 days from
+`start`, **plus today** when `start` + 7 is today. Looking on Wednesday Dec 9
+gives Wed Dec 2 … Tue Dec 8 (7 complete days) and Wed Dec 9 (today, in
+progress). Averages, goal results and the goal score use the 7 complete days
+only; today shows progress so far. `previous` is the 7 days before `start`.
+Days are in the view zone: `tz=` or `X-Timezone`, else where the owner is now
+(see [time rules](/llms/getting-started.md#conventions)).
 
 Top level:
 
 | field | what it is |
 | --- | --- |
-| `week_start`, `week_end`, `timezone` | the week and zone used |
-| `days[]` | 7 days, Monday first (below) |
-| `goals[]` | each enabled goal for the week: `target`, `met` / `evaluated` days, the week's average `value`, `in_progress` (weekly goals not settled yet), and last week's `prev` |
+| `week_start`, `week_end`, `timezone` | first and last day of the window, and the zone used |
+| `days[]` | 7 or 8 days, oldest first (below) |
+| `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
 | `attention[]` | rule-based flags for the dietitian (below) |
 | `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,pct}` and more |
-| `previous` | last week's `summary` and `body`, for comparisons |
+| `previous` | the previous 7 days' `summary` and `body`, for comparisons |
 | `top_items` | most eaten foods `[{ name, count }]` |
-| `body` | weight change over the week (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
-| `review` | `dietitian_note` (the dietitian's weekly feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
+| `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
+| `review` | `dietitian_note` (the dietitian's latest feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
 
 Each `days[]` entry:
 
@@ -58,11 +63,11 @@ gently before the dietitian does.
 
 ## Owner's weekly reflection: `PUT /api/reports/week/reflection` (owner)
 
-Shown to the dietitian next to the week. Ask on Sunday evening.
+Shown to the dietitian next to the review. Ask about once a week; `start` is
+optional and defaults to the current window (the 7 days before today).
 
 ```json
-{ "start": "2026-11-30",
-  "wins": "Hit protein most days, cooked at home 5 nights",
+{ "wins": "Hit protein most days, cooked at home 5 nights",
   "struggles": "Late dinners on work days",
   "adherence_self": 4,
   "focus_next": "Dinner before 20:00 on weekdays" }
@@ -72,19 +77,23 @@ Shown to the dietitian next to the week. Ask on Sunday evening.
 
 ## Dietitian
 
-- `PUT /api/reports/week/note` `{ "start": "YYYY-MM-DD", "note": "…" }`
-  (dietitian only): the weekly feedback that shows up in
-  `review.dietitian_note`.
+- `PUT /api/reports/week/note` `{ "start"?: "YYYY-MM-DD", "note": "…" }`
+  (dietitian only): feedback that shows up in `review.dietitian_note`.
 - `POST /api/reports/week/summary` `{ "start": "YYYY-MM-DD" }`:
   (re)generates `review.ai_summary`. Takes up to ~30 s.
 
+Notes, AI summaries and reflections are stored under the window `start` they
+were written for. Because windows move every day, a review shows the most
+recent of each written for any window starting within 6 days of its own.
+
 ## Trends: `GET /api/reports/trends?weeks=8`
 
-Weekly aggregates for the last `weeks` weeks (2-26, default 8), ending with
-this week (or the week containing `end=YYYY-MM-DD`). Returns
-`{ goals, weeks: [ … ] }`; each week has its goal score, average intake,
+Aggregates for the last `weeks` consecutive 7-day windows (2-26, default 8),
+the newest being the current review window (or the one seen on
+`end=YYYY-MM-DD`). Returns `{ goals, weeks: [ … ] }`, oldest first; each
+window (`week_start`) has its goal score, average intake,
 protein, fiber, veg meals, late meals, steps, sleep, weight and check-in
-averages. The current week is partial.
+averages. A window with `days_elapsed` under 7 is still in progress.
 
 ## Older endpoints
 

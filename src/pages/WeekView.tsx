@@ -20,24 +20,38 @@ const TEMPLATES: { id: Template; label: string }[] = [
   { id: "columns", label: "Columns" },
 ];
 
-/** Local (not UTC) Monday for the week containing `date`, at 00:00 local. */
-function mondayOf(date: Date): Date {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const diff = (d.getDay() + 6) % 7;
-  d.setDate(d.getDate() - diff);
+/** Local midnight of `date`. */
+function startOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** Default window start: 7 days before today (today is shown as an 8th day). */
+function defaultStart(): Date {
+  const d = startOfLocalDay(new Date());
+  d.setDate(d.getDate() - 7);
   return d;
 }
 
-function endOfWeek(monday: Date): Date {
-  const d = new Date(monday);
-  d.setDate(d.getDate() + 6);
+/**
+ * A rolling window: 7 days from `start`, plus the next day when that day is
+ * today. Matches the dietitian's review.
+ */
+function windowDays(start: Date): number {
+  const next = new Date(start);
+  next.setDate(next.getDate() + 7);
+  return format(next, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd") ? 8 : 7;
+}
+
+function endOfWindow(start: Date): Date {
+  const d = new Date(start);
+  d.setDate(d.getDate() + windowDays(start) - 1);
   return d;
 }
 
 export function WeekViewPage() {
   const navigate = useNavigate();
   const role = getRole();
-  const [weekStart, setWeekStart] = useState<Date>(() => mondayOf(new Date()));
+  const [weekStart, setWeekStart] = useState<Date>(() => defaultStart());
   const [template, setTemplate] = useState<Template>("mosaic");
   const [meals, setMeals] = useState<Meal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,10 +67,12 @@ export function WeekViewPage() {
       return;
     }
     setLoading(true);
-    const end = endOfWeek(weekStart);
+    const end = endOfWindow(weekStart);
+    end.setHours(23, 59, 59, 999);
+    // eaten_at is UTC: send the local day bounds as UTC instants.
     listMeals({
-      from: `${format(weekStart, "yyyy-MM-dd")}T00:00:00`,
-      to: `${format(end, "yyyy-MM-dd")}T23:59:59.999`,
+      from: weekStart.toISOString(),
+      to: end.toISOString(),
     })
       .then(setMeals)
       .catch((e) => setError(e.message))
@@ -64,7 +80,7 @@ export function WeekViewPage() {
   }, [role, navigate, weekStart]);
 
   const days = useMemo(
-    () => buildWeekPhotos(meals, weekStart),
+    () => buildWeekPhotos(meals, weekStart, windowDays(weekStart)),
     [meals, weekStart],
   );
 
@@ -82,8 +98,7 @@ export function WeekViewPage() {
   }
 
   const isCurrentWeek =
-    format(weekStart, "yyyy-MM-dd") ===
-    format(mondayOf(new Date()), "yyyy-MM-dd");
+    format(weekStart, "yyyy-MM-dd") === format(defaultStart(), "yyyy-MM-dd");
 
   function openViewer(photos: WeekPhoto[], index: number) {
     setViewer({
@@ -104,7 +119,7 @@ export function WeekViewPage() {
   }
 
   const rangeLabel = `${format(weekStart, "MMM d")} – ${format(
-    endOfWeek(weekStart),
+    endOfWindow(weekStart),
     "MMM d",
   )}`;
 
@@ -175,7 +190,7 @@ export function WeekViewPage() {
             <p className="p-6 text-center text-sm text-destructive">{error}</p>
           ) : totalPhotos === 0 ? (
             <p className="flex h-full items-center justify-center text-muted-foreground">
-              No meal photos this week.
+              No meal photos in these days.
             </p>
           ) : template === "mosaic" ? (
             <WeekMosaic days={days} onPhotoClick={openViewer} />

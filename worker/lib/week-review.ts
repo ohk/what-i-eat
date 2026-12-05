@@ -447,9 +447,11 @@ function goalStats(
   goal: Goal,
   days: DayReview[],
 ): { met: number; evaluated: number; value: number | null; in_progress: boolean } {
-  const weekDone = days.every((d) => !d.is_future && !d.is_today);
+  // Weekly goals cover the 7-day block; a trailing "today" isn't part of it.
+  const block = days.slice(0, 7);
+  const weekDone = block.every((d) => !d.is_future && !d.is_today);
   if (goal.period === "week") {
-    const value = weekGoalValue(goal.key, days);
+    const value = weekGoalValue(goal.key, block);
     if (value == null) return { met: 0, evaluated: 0, value: null, in_progress: !weekDone };
     const met = isMet(goal, value, goal.target);
     // An unfinished week only counts once the outcome is settled.
@@ -487,6 +489,40 @@ interface WeekCore {
   } | null;
 }
 
+type ReviewRow = NonNullable<WeekCore["reviewRow"]>;
+
+/**
+ * Notes, AI summaries and reflections are stored under the window start they
+ * were written for. Windows roll daily, so a review shows the most recent of
+ * each written for any window starting within 6 days of this one.
+ */
+async function loadReviewRow(env: Env, weekStart: string): Promise<ReviewRow | null> {
+  const { results } = await env.DB.prepare(
+    `SELECT dietitian_note, dietitian_note_updated_at, ai_summary, ai_summary_at,
+       client_reflection, client_reflection_at
+     FROM weekly_reviews WHERE week_start >= ? AND week_start <= ?`,
+  )
+    .bind(addDays(weekStart, -6), addDays(weekStart, 6))
+    .all<ReviewRow>();
+  const rows = results ?? [];
+  if (!rows.length) return null;
+  const latest = <K extends keyof ReviewRow>(value: K, at: K) =>
+    rows
+      .filter((r) => r[value] != null && r[at] != null)
+      .sort((a, b) => String(b[at]).localeCompare(String(a[at])))[0] ?? null;
+  const note = latest("dietitian_note", "dietitian_note_updated_at");
+  const summary = latest("ai_summary", "ai_summary_at");
+  const reflection = latest("client_reflection", "client_reflection_at");
+  return {
+    dietitian_note: note?.dietitian_note ?? null,
+    dietitian_note_updated_at: note?.dietitian_note_updated_at ?? null,
+    ai_summary: summary?.ai_summary ?? null,
+    ai_summary_at: summary?.ai_summary_at ?? null,
+    client_reflection: reflection?.client_reflection ?? null,
+    client_reflection_at: reflection?.client_reflection_at ?? null,
+  };
+}
+
 async function computeWeek(
   env: Env,
   weekStart: string,
@@ -494,10 +530,13 @@ async function computeWeek(
   goals: Goal[],
   opts: { comments: boolean },
 ): Promise<WeekCore> {
-  const weekEnd = addDays(weekStart, 6);
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const dateSet = new Set(dates);
+  // A review window is 7 days from `weekStart`, plus the following day when
+  // that day is today (shown in progress, left out of averages and goals).
   const today = localDate(new Date(), tz);
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  if (addDays(weekStart, 7) === today) dates.push(today);
+  const weekEnd = dates[dates.length - 1];
+  const dateSet = new Set(dates);
   const lateCutoff = lateCutoffFor(goals);
 
   // Pad the UTC query window by a day each side, then bucket by local day.
@@ -520,13 +559,7 @@ async function computeWeek(
         .all<Omit<WorkoutReview, "time">>(),
       loadDailyHealth(env.DB, weekStart, weekEnd),
       loadCheckins(env.DB, weekStart, weekEnd),
-      env.DB.prepare(
-        `SELECT dietitian_note, dietitian_note_updated_at, ai_summary, ai_summary_at,
-           client_reflection, client_reflection_at
-         FROM weekly_reviews WHERE week_start = ?`,
-      )
-        .bind(weekStart)
-        .first<NonNullable<WeekCore["reviewRow"]>>(),
+      loadReviewRow(env, weekStart),
     ]);
 
   const meals = mealsRaw.filter((m) => dateSet.has(localDate(m.eaten_at, tz)));
@@ -847,7 +880,7 @@ export async function buildWeekReview(
   const row = core.reviewRow;
   const review: WeekReview = {
     week_start: weekStart,
-    week_end: addDays(weekStart, 6),
+    week_end: core.days[core.days.length - 1].date,
     timezone: tz,
     days: core.days,
     summary: core.summary,
@@ -1102,7 +1135,7 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     push({
       severity: alcoholGoal && drinks > alcoholGoal.target ? "medium" : "info",
       category: "wellbeing",
-      title: `${drinks} alcoholic drink${drinks === 1 ? "" : "s"} this week${alcoholGoal ? ` (limit ${alcoholGoal.target})` : ""}`,
+      title: `${drinks} alcoholic drink${drinks === 1 ? "" : "s"} in these 7 days${alcoholGoal ? ` (limit ${alcoholGoal.target})` : ""}`,
       detail: listDays(days, (d) => `${dayName(d.date)} ${d.checkin!.alcohol_drinks}`),
       dates: days.map((d) => d.date),
     });
@@ -1114,7 +1147,7 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     push({
       severity: delta <= -1 ? "medium" : "info",
       category: "body",
-      title: `Weight ${delta > 0 ? "up" : "down"} ${Math.abs(delta)} kg this week`,
+      title: `Weight ${delta > 0 ? "up" : "down"} ${Math.abs(delta)} kg in these 7 days`,
       detail: delta <= -1 ? "Faster than the usual 0.5–1 kg/week." : "Check for salt, alcohol or holiday meals before reading it as fat gain.",
     });
   }
@@ -1207,7 +1240,7 @@ export interface TrendWeek {
   alcohol_drinks: number | null;
 }
 
-/** Weekly aggregates for the `weeks` weeks ending with `lastWeekStart`. */
+/** Aggregates for `weeks` consecutive 7-day windows, the last starting at `lastWeekStart`. */
 export async function buildTrends(
   env: Env,
   lastWeekStart: string,
@@ -1291,20 +1324,20 @@ export function parseAiSummary(raw: string | null): AiWeekSummary | null {
 
 const SUMMARY_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
-const SUMMARY_PROMPT = `You assist a registered dietitian who reviews one client's food log once a week. You receive JSON with: the dietitian's goals and how many days each was met (this week and last week), daily meal estimates (AI photo estimates, so treat numbers as approximate), per-meal context (hunger/fullness 1-5, location), hydration, phone health data (steps, sleep, energy burned, workouts), daily check-ins (energy, stress, digestion 1-5, symptoms, alcohol), body weight, the client's own weekly reflection, and rule-based flags.
+const SUMMARY_PROMPT = `You assist a registered dietitian who reviews one client's food log, usually once a week. The review covers a rolling 7-day window (the last day may be today, still in progress). You receive JSON with: the dietitian's goals and how many days each was met (these 7 days and the previous 7 days), daily meal estimates (AI photo estimates, so treat numbers as approximate), per-meal context (hunger/fullness 1-5, location), hydration, phone health data (steps, sleep, energy burned, workouts), daily check-ins (energy, stress, digestion 1-5, symptoms, alcohol), body weight, the client's own weekly reflection, and rule-based flags.
 
 Return ONLY valid JSON:
 {
-  "headline": "one sentence capturing the week, anchored on goal adherence",
+  "headline": "one sentence capturing these 7 days, anchored on goal adherence",
   "wins": ["specific positive pattern with numbers"],
   "concerns": ["specific pattern worth discussing, with numbers and which days"],
-  "suggestions": ["concrete, practical adjustment for next week"],
+  "suggestions": ["concrete, practical adjustment for the coming days"],
   "questions_for_client": ["question the dietitian could ask to understand context"]
 }
 
 Rules:
 - 2-4 items per list. Be specific: cite days and numbers from the data. Never invent numbers.
-- Judge against the goals first, then compare with last week. Connect patterns where the data supports it (e.g. late meals vs. sleep, low protein breakfasts vs. hunger later, workouts vs. intake).
+- Judge against the goals first, then compare with the previous 7 days. Connect patterns where the data supports it (e.g. late meals vs. sleep, low protein breakfasts vs. hunger later, workouts vs. intake).
 - If data is missing (e.g. no check-ins or health data), do not speculate about it.
 - Plain, professional tone written for the dietitian (not the client).`;
 

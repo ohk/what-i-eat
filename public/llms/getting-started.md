@@ -56,7 +56,8 @@ Never put a key in a URL, a log or a message to anyone else.
   `time` (viewer's clock) and `local_time` (clock where eaten).
 - **Dates** (`YYYY-MM-DD`) are calendar days. For check-ins and health daily
   totals, use the owner's local date where they were that day.
-- **Weeks** run Monday to Sunday.
+- **"Week" means the last 7 days**, not Monday to Sunday: reviews are a
+  rolling window of the 7 days before today plus today in progress.
 - **Units** are metric everywhere in the API (g, ml, kg, km, kcal, cm). The UI
   converts for display.
 - **Partial updates.** `PATCH` and `PUT /api/checkins/:date` change only the
@@ -97,7 +98,7 @@ logged after the fact from a place they've left.
 4. **Water:** `POST /api/water` whenever the owner mentions drinking.
 5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
    alcohol) and `PUT /api/checkins/<today>`.
-6. **Sunday:** ask for the weekly reflection and
+6. **Once a week:** ask for the reflection on the last 7 days and
    `PUT /api/reports/week/reflection`. Read the dietitian's feedback in
    `GET /api/reports/week` → `review.dietitian_note` and help the owner act
    on it.

@@ -38,7 +38,7 @@ export function AttentionList({
 }) {
   const [showAll, setShowAll] = useState(false);
   if (!items.length) {
-    return <p className="p-4 text-sm text-muted-foreground">Nothing flagged this week.</p>;
+    return <p className="p-4 text-sm text-muted-foreground">Nothing flagged in these 7 days.</p>;
   }
   // High/medium flags always show; minor notes collapse once the list gets long.
   const major = items.filter((i) => i.severity !== "info");
@@ -113,14 +113,14 @@ function Delta({
   fmt?: (n: number) => string;
   suffix?: string;
 }) {
-  if (cur == null || prev == null) return <span className="text-muted-foreground">no data last week</span>;
+  if (cur == null || prev == null) return <span className="text-muted-foreground">no data for the previous 7 days</span>;
   const diff = cur - prev;
   const small = Math.abs(diff) < Math.max(Math.abs(prev) * 0.02, 0.05);
   const good = better == null || small ? null : (diff > 0) === (better === "up");
   return (
     <span className={cn(good == null ? "text-muted-foreground" : good ? "text-emerald-700" : "text-rose-700")}>
       {small ? "=" : diff > 0 ? "▲" : "▼"} {fmt ? fmt(Math.abs(diff)) : Math.abs(Math.round(diff)).toLocaleString()}
-      {suffix} vs last wk
+      {suffix} vs prev 7d
     </span>
   );
 }
@@ -233,7 +233,7 @@ export function KeyNumbers({ review }: { review: WeekReview }) {
         review.body.delta_kg != null ? (
           <span className="text-muted-foreground">
             {signed(unitSystem === "us" ? kgToLb(review.body.delta_kg) : review.body.delta_kg, 1)}{" "}
-            {unitSystem === "us" ? "lb" : "kg"} this week
+            {unitSystem === "us" ? "lb" : "kg"} in 7 days
           </span>
         ) : undefined
       }
@@ -291,7 +291,7 @@ export function WellbeingCard({ review }: { review: WeekReview }) {
   if (!c.days && !ctx.meals_with_context) {
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        No daily check-ins or meal context this week. The client's agent can record energy,
+        No daily check-ins or meal context in these 7 days. The client's agent can record energy,
         stress, digestion, hunger and where meals were eaten.
       </p>
     );
@@ -399,7 +399,7 @@ export function WellbeingCard({ review }: { review: WeekReview }) {
 export function ReflectionCard({ review }: { review: WeekReview }) {
   const r = review.review.client_reflection;
   if (!r) {
-    return <p className="p-4 text-sm text-muted-foreground">The client hasn't written a reflection for this week yet.</p>;
+    return <p className="p-4 text-sm text-muted-foreground">The client hasn't written a reflection for these 7 days yet.</p>;
   }
   const rows: [string, string | null][] = [
     ["Went well", r.wins],

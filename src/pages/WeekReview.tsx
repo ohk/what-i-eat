@@ -128,13 +128,13 @@ function Verdict({
       <GoalScore review={review} />
       <div className="min-w-0 space-y-2 md:border-l md:border-border/60 md:pl-5">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden /> Week in one line
+          <Sparkles className="h-3.5 w-3.5" aria-hidden /> 7 days in one line
         </p>
         {ai?.headline ? (
           <p className="text-lg font-semibold leading-snug tracking-[-0.02em] sm:text-xl">{ai.headline}</p>
         ) : (
           <p className="text-lg font-semibold leading-snug tracking-[-0.02em] text-muted-foreground">
-            No AI summary for this week yet.
+            No AI summary for these 7 days yet.
           </p>
         )}
         <p className="text-xs text-muted-foreground">
@@ -203,7 +203,7 @@ function WeekNoteCard({
   }
 
   return (
-    <InsetSection label="Your feedback for this week">
+    <InsetSection label="Your feedback on these 7 days">
       <div className="space-y-2 p-4">
         <Textarea
           value={draft}
@@ -342,7 +342,7 @@ export function WeekReviewPage() {
 
   useEffect(() => {
     if (currentWeek == null && weekStart) {
-      // Learn which week is "this week" without changing the view.
+      // Learn which window is the latest one without changing the view.
       getWeekReview().then((d) => setCurrentWeek(d.week_start)).catch(() => {});
     }
   }, [currentWeek, weekStart]);
@@ -437,7 +437,7 @@ export function WeekReviewPage() {
                 setQuery({ week: null });
               }}
             >
-              This week
+              Latest 7 days
             </GlassButton>
           )}
         </div>
@@ -469,7 +469,7 @@ export function WeekReviewPage() {
       {tab === "goals" ? (
         <GoalsEditor onSaved={() => setReloadKey((k) => k + 1)} />
       ) : tab === "trends" ? (
-        review ? <TrendsView weekStart={review.week_start} /> : <Skeleton className="h-96 rounded-xl" />
+        review ? <TrendsView end={addDays(review.week_start, 7)} /> : <Skeleton className="h-96 rounded-xl" />
       ) : loading && !review ? (
         <div className="space-y-3">
           <Skeleton className="h-32 w-full rounded-xl" />
@@ -481,7 +481,7 @@ export function WeekReviewPage() {
             <>
               <Verdict review={review} onGenerate={generate} />
 
-              <InsetSection label="Goals this week">
+              <InsetSection label="Goals · last 7 days">
                 <GoalScorecard review={review} />
               </InsetSection>
 
@@ -495,7 +495,7 @@ export function WeekReviewPage() {
               </div>
 
               <section className="mb-5">
-                <p className="section-label">Key numbers · daily averages vs last week</p>
+                <p className="section-label">Key numbers · daily averages vs previous 7 days</p>
                 <KeyNumbers review={review} />
               </section>
 
@@ -508,7 +508,7 @@ export function WeekReviewPage() {
                 </InsetSection>
               </div>
 
-              <InsetSection label="How the week felt">
+              <InsetSection label="How the days felt">
                 <WellbeingCard review={review} />
               </InsetSection>
 

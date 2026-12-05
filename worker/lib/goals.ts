@@ -163,7 +163,7 @@ export const GOAL_DEFS: GoalDef[] = [
   },
   {
     key: "workouts_week",
-    label: "Workouts per week",
+    label: "Workouts per 7 days",
     short: "Workouts",
     unit: "workouts",
     period: "week",
@@ -177,7 +177,7 @@ export const GOAL_DEFS: GoalDef[] = [
   },
   {
     key: "alcohol_week",
-    label: "Alcoholic drinks per week (max)",
+    label: "Alcoholic drinks per 7 days (max)",
     short: "Alcohol",
     unit: "drinks",
     period: "week",

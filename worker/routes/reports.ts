@@ -10,7 +10,7 @@ import {
 import {
   isDateString,
   localDate,
-  mondayOf,
+  addDays,
 } from "../lib/tz";
 import { viewerTimeZone } from "../lib/location";
 
@@ -196,13 +196,16 @@ async function resolveWeek(
   headerTz: string | undefined,
 ): Promise<{ weekStart: string; tz: string }> {
   const tz = await viewerTimeZone(env, { query: () => tzHint, header: () => headerTz });
-  const anchor = isDateString(startParam) ? startParam : localDate(new Date(), tz);
-  return { weekStart: mondayOf(anchor), tz };
+  // Rolling window: `start` is its first day; by default the 7 days before
+  // today, with today itself shown in progress.
+  const weekStart = isDateString(startParam) ? startParam : addDays(localDate(new Date(), tz), -7);
+  return { weekStart, tz };
 }
 
 /**
  * GET /api/reports/week?start=YYYY-MM-DD&tz=Area/City
- * Day-by-day review for the dietitian: meals with macros + photos, water,
+ * Rolling 7-day review (start..start+6, plus today when start+7 is today)
+ * for the dietitian: meals with macros + photos, water,
  * phone health metrics, workouts, body weight, notes and cached AI summary.
  */
 reports.get("/week", async (c) => {
@@ -219,12 +222,13 @@ reports.put("/week/note", async (c) => {
     start?: string;
     note?: unknown;
   } | null;
-  if (!body || !isDateString(body.start)) {
-    return c.json({ error: "start (YYYY-MM-DD) is required" }, 400);
+  if (!body) return c.json({ error: "JSON body required" }, 400);
+  if (body.start !== undefined && !isDateString(body.start)) {
+    return c.json({ error: "start must be YYYY-MM-DD" }, 400);
   }
+  const { weekStart } = await resolveWeek(c.env, body.start, undefined, c.req.header("X-Timezone"));
   const note =
     typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
-  const weekStart = mondayOf(body.start);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     `INSERT INTO weekly_reviews (week_start, dietitian_note, dietitian_note_updated_at)
@@ -246,7 +250,7 @@ reports.post("/week/summary", async (c) => {
   const { weekStart, tz } = await resolveWeek(c.env, body.start, body.tz, c.req.header("X-Timezone"));
   const review = await buildWeekReview(c.env, weekStart, tz);
   if (review.summary.meals_total === 0) {
-    return c.json({ error: "No meals logged this week" }, 400);
+    return c.json({ error: "No meals logged in these 7 days" }, 400);
   }
   try {
     const summary = await generateAiSummary(c.env, review);
@@ -277,9 +281,16 @@ reports.put("/week/reflection", async (c) => {
     return c.json({ error: "Only the owner can write the weekly reflection" }, 403);
   }
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || !isDateString(body.start)) {
-    return c.json({ error: "start (YYYY-MM-DD) is required" }, 400);
+  if (!body) return c.json({ error: "JSON body required" }, 400);
+  if (body.start !== undefined && !isDateString(body.start)) {
+    return c.json({ error: "start must be YYYY-MM-DD" }, 400);
   }
+  const { weekStart } = await resolveWeek(
+    c.env,
+    body.start as string | undefined,
+    undefined,
+    c.req.header("X-Timezone"),
+  );
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 4000) : null);
   let adherence: number | null = null;
   if (body.adherence_self != null) {
@@ -294,7 +305,6 @@ reports.put("/week/reflection", async (c) => {
     adherence_self: adherence,
     focus_next: str(body.focus_next),
   };
-  const weekStart = mondayOf(body.start);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     `INSERT INTO weekly_reviews (week_start, client_reflection, client_reflection_at)
@@ -309,10 +319,16 @@ reports.put("/week/reflection", async (c) => {
 
 /**
  * GET /api/reports/trends?weeks=8&end=YYYY-MM-DD&tz=Area/City
- * Weekly aggregates (intake, goals, activity, sleep, body) for the last N weeks.
+ * Aggregates (intake, goals, activity, sleep, body) for the last N rolling
+ * 7-day windows, the newest as seen on `end` (default today).
  */
 reports.get("/trends", async (c) => {
-  const { weekStart, tz } = await resolveWeek(c.env, c.req.query("end"), c.req.query("tz"), c.req.header("X-Timezone"));
+  const { weekStart, tz } = await resolveWeek(
+    c.env,
+    isDateString(c.req.query("end")) ? addDays(c.req.query("end")!, -7) : undefined,
+    c.req.query("tz"),
+    c.req.header("X-Timezone"),
+  );
   const weeks = Math.min(26, Math.max(2, Number(c.req.query("weeks")) || 8));
   return c.json(await buildTrends(c.env, weekStart, tz, weeks));
 });

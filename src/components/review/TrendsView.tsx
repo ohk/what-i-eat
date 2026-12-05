@@ -60,7 +60,7 @@ function TrendChart({
         contentStyle={TOOLTIP_STYLE}
         cursor={{ fill: "var(--color-muted)", opacity: 0.5 }}
         formatter={(v, _n, item) => [
-          `${format1(Number(v))}${unit ? ` ${unit}` : ""}${(item?.payload as { partial?: boolean })?.partial ? " (week in progress)" : ""}`,
+          `${format1(Number(v))}${unit ? ` ${unit}` : ""}${(item?.payload as { partial?: boolean })?.partial ? " (in progress)" : ""}`,
           "",
         ]}
         separator=""
@@ -104,7 +104,8 @@ function TrendChart({
   );
 }
 
-export function TrendsView({ weekStart }: { weekStart: string }) {
+/** `end`: the day the newest 7-day window is seen from (its start + 7). */
+export function TrendsView({ end }: { end: string }) {
   const [data, setData] = useState<{ goals: Goal[]; weeks: TrendWeek[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weeks, setWeeks] = useState(8);
@@ -112,8 +113,8 @@ export function TrendsView({ weekStart }: { weekStart: string }) {
 
   useEffect(() => {
     setError(null);
-    getTrends(weekStart, weeks).then(setData).catch((e) => setError(e.message));
-  }, [weekStart, weeks]);
+    getTrends(end, weeks).then(setData).catch((e) => setError(e.message));
+  }, [end, weeks]);
 
   if (error) return <p className="text-sm text-destructive">{error}</p>;
   if (!data) {
@@ -162,7 +163,7 @@ export function TrendsView({ weekStart }: { weekStart: string }) {
     { title: "Steps (/day)", node: <TrendChart data={rows} value={(r) => r.avg_steps} unit="steps" color={CHART_COLORS.primary} goal={goal("steps")} /> },
     { title: "Sleep (h/night)", node: <TrendChart data={rows} value={(r) => r.avg_sleep_h} unit="h" digits={1} color={CHART_COLORS.fat} goal={goal("sleep_h")} /> },
     { title: "Water (L/day)", node: <TrendChart data={rows} value={(r) => (r.avg_water_ml != null ? r.avg_water_ml / 1000 : null)} unit="L" digits={1} color="#0ea5e9" goal={goal("water_ml") != null ? goal("water_ml")! / 1000 : null} /> },
-    { title: "Workouts (per week)", node: <TrendChart data={rows} value={(r) => r.workouts} unit="" color={CHART_COLORS.primary} goal={goal("workouts_week")} /> },
+    { title: "Workouts (per 7 days)", node: <TrendChart data={rows} value={(r) => r.workouts} unit="" color={CHART_COLORS.primary} goal={goal("workouts_week")} /> },
   ];
 
   const tableCols: { label: string; value: (r: Row) => string }[] = [
@@ -188,7 +189,7 @@ export function TrendsView({ weekStart }: { weekStart: string }) {
     <div className="space-y-2">
       <div className="mb-3 flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          Weekly averages. The current week is shown lighter while in progress; dashed lines are goals.
+          Averages per 7-day window, newest on the right. A window still in progress is shown lighter; dashed lines are goals.
         </p>
         <GlassTabs
           aria-label="Period"
@@ -206,12 +207,12 @@ export function TrendsView({ weekStart }: { weekStart: string }) {
           </InsetSection>
         ))}
       </div>
-      <InsetSection label="Week by week">
+      <InsetSection label="7 days at a time">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-xs tabular-nums">
             <thead>
               <tr className="text-left text-muted-foreground">
-                <th className="sticky left-0 bg-card px-3 py-2 font-medium">Week of</th>
+                <th className="sticky left-0 bg-card px-3 py-2 font-medium">From</th>
                 {tableCols.map((c) => (
                   <th key={c.label} className="px-2 py-2 font-medium">
                     {c.label}
