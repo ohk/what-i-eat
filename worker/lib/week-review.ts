@@ -1,6 +1,6 @@
 import type { Env, InBodyResult } from "../types";
 import { loadCheckins, type DailyCheckin } from "./checkins";
-import { listMeals } from "./db";
+import { listMeals, selectInChunks } from "./db";
 import {
   formatGoalValue,
   isMet,
@@ -533,13 +533,13 @@ async function computeWeek(
 
   const commentCounts = new Map<string, number>();
   if (opts.comments && meals.length) {
-    const placeholders = meals.map(() => "?").join(",");
-    const { results } = await env.DB.prepare(
-      `SELECT meal_entry_id, COUNT(*) AS n FROM meal_comments WHERE meal_entry_id IN (${placeholders}) GROUP BY meal_entry_id`,
-    )
-      .bind(...meals.map((m) => m.id))
-      .all<{ meal_entry_id: string; n: number }>();
-    for (const r of results ?? []) commentCounts.set(r.meal_entry_id, r.n);
+    const results = await selectInChunks<{ meal_entry_id: string; n: number }>(
+      env.DB,
+      (placeholders) =>
+        `SELECT meal_entry_id, COUNT(*) AS n FROM meal_comments WHERE meal_entry_id IN (${placeholders}) GROUP BY meal_entry_id`,
+      meals.map((m) => m.id),
+    );
+    for (const r of results) commentCounts.set(r.meal_entry_id, r.n);
   }
 
   const days: DayReview[] = dates.map((date) => ({

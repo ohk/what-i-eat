@@ -7,6 +7,31 @@ export interface MealFilters {
   to?: string;
 }
 
+/** D1 allows at most 100 bound parameters per query. */
+const D1_MAX_PARAMS = 100;
+
+/**
+ * Runs `SELECT … WHERE x IN (…)` over any number of values by splitting them
+ * into batches under D1's bound-parameter limit, and concatenates the rows.
+ */
+export async function selectInChunks<T>(
+  db: D1Database,
+  sql: (placeholders: string) => string,
+  values: readonly unknown[],
+  chunkSize = D1_MAX_PARAMS - 10,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let i = 0; i < values.length; i += chunkSize) {
+    const chunk = values.slice(i, i + chunkSize);
+    const { results } = await db
+      .prepare(sql(chunk.map(() => "?").join(",")))
+      .bind(...chunk)
+      .all<T>();
+    rows.push(...(results ?? []));
+  }
+  return rows;
+}
+
 export async function listMeals(
   db: D1Database,
   filters: MealFilters = {},
@@ -52,14 +77,13 @@ export async function listMeals(
     return [];
   }
 
-  const ids = entries.map((e) => e.id);
-  const placeholders = ids.map(() => "?").join(",");
-  const { results: photos } = await db
-    .prepare(
+  const photos = await selectInChunks<MealPhoto>(
+    db,
+    (placeholders) =>
       `SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order, rotation FROM meal_photos WHERE meal_entry_id IN (${placeholders}) ORDER BY display_order ASC`,
-    )
-    .bind(...ids)
-    .all<MealPhoto>();
+    entries.map((e) => e.id),
+  );
+  photos.sort((a, b) => a.display_order - b.display_order);
 
   const photosByMeal = new Map<string, MealPhoto[]>();
   for (const photo of photos) {
