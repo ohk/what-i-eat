@@ -3,7 +3,12 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getAccessKey, unlockWithKey } from "@/lib/api";
+import {
+  getAccessKey,
+  getRole,
+  homePathForRole,
+  unlockWithKey,
+} from "@/lib/api";
 
 export function UnlockPage() {
   const navigate = useNavigate();
@@ -15,7 +20,7 @@ export function UnlockPage() {
   const [loading, setLoading] = useState(false);
 
   if (getAccessKey()) {
-    return <Navigate to="/meals" replace />;
+    return <Navigate to={homePathForRole(getRole())} replace />;
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -23,8 +28,8 @@ export function UnlockPage() {
     setLoading(true);
     setError(null);
     try {
-      await unlockWithKey(key);
-      navigate("/meals", { replace: true });
+      const role = await unlockWithKey(key);
+      navigate(homePathForRole(role), { replace: true });
     } catch {
       setError("Invalid access key");
     } finally {

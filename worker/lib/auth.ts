@@ -7,7 +7,7 @@ function encodeKey(key: string): Uint8Array {
   return new TextEncoder().encode(key);
 }
 
-async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   const aBytes = encodeKey(a);
   const bBytes = encodeKey(b);
   if (aBytes.length !== bBytes.length) {

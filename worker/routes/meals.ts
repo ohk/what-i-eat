@@ -7,8 +7,11 @@ import {
   listMeals,
 } from "../lib/db";
 import { parseMealType, parseMealTypeFromJson } from "../lib/meal-type";
+import { parseInstant } from "../lib/tz";
+import { parsePlaceInput, resolvePlace } from "../lib/location";
 import { resolveImageMimeType } from "../lib/image-mime";
 import { analyzeMealPhotos } from "../lib/meal-analyze";
+import { contextFromForm, parseMealContext, type MealContext } from "../lib/meal-context";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -53,24 +56,46 @@ meals.post("/", async (c) => {
   }
 
   const form = await c.req.formData();
-  const eatenAt = form.get("eaten_at");
-  if (typeof eatenAt !== "string" || !eatenAt) {
-    return c.json({ error: "eaten_at is required" }, 400);
+  // Accept any ISO timestamp with an offset; store UTC so string range
+  // filters and local-day bucketing stay correct.
+  const eatenAt = parseInstant(form.get("eaten_at"));
+  if (!eatenAt) {
+    return c.json({ error: "eaten_at is required: an ISO timestamp, e.g. 2026-12-05T12:30:00-08:00" }, 400);
   }
 
   const userNotes = form.get("user_notes");
-  const mealType = parseMealType(form.get("meal_type"));
+  let mealType: string;
+  let context: Partial<MealContext>;
+  let placeInput: { tz?: string; city?: string | null };
+  try {
+    mealType = parseMealType(form.get("meal_type"));
+    context = parseMealContext(contextFromForm(form));
+    placeInput = parsePlaceInput(form.get("tz"), form.get("city") ?? undefined);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : "Invalid meal context" }, 400);
+  }
   const now = new Date().toISOString();
   const mealId = crypto.randomUUID();
+  const place = await resolvePlace(c.env, placeInput, eatenAt);
 
   await c.env.DB.prepare(
-    "INSERT INTO meal_entries (id, eaten_at, meal_type, user_notes, dietitian_notes, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)",
+    `INSERT INTO meal_entries (id, eaten_at, meal_type, user_notes, dietitian_notes,
+       hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       mealId,
       eatenAt,
       mealType,
       typeof userNotes === "string" ? userNotes : null,
+      context.hunger_before ?? null,
+      context.fullness_after ?? null,
+      context.location ?? null,
+      context.mood ?? null,
+      context.portion_pct ?? null,
+      context.skipped ?? 0,
+      place?.tz ?? null,
+      place?.city ?? null,
       now,
       now,
     )
@@ -85,8 +110,7 @@ meals.post("/", async (c) => {
     const file = entry as File;
     const photoId = crypto.randomUUID();
     const r2Key = `meals/${mealId}/${photoId}`;
-    const takenAt =
-      photoTimestamps[i] || new Date().toISOString();
+    const takenAt = parseInstant(photoTimestamps[i]) ?? new Date().toISOString();
 
     await c.env.PHOTOS.put(r2Key, file.stream(), {
       httpMetadata: { contentType: resolveImageMimeType(file) },
@@ -116,13 +140,30 @@ meals.patch("/:id", async (c) => {
     meal_type?: string;
     user_notes?: string | null;
     dietitian_notes?: string | null;
-  }>();
+  } & Record<string, unknown>>();
+
+  let context: Partial<MealContext>;
+  try {
+    context = parseMealContext(body);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : "Invalid meal context" }, 400);
+  }
+  const contextKeys = Object.keys(context) as (keyof MealContext)[];
+  let placeInput: { tz?: string; city?: string | null };
+  try {
+    placeInput = parsePlaceInput(body.tz, body.city);
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+  const placeChanged = placeInput.tz !== undefined || placeInput.city !== undefined;
 
   if (role === "dietitian") {
     if (
       body.eaten_at !== undefined ||
       body.user_notes !== undefined ||
-      body.meal_type !== undefined
+      body.meal_type !== undefined ||
+      contextKeys.length > 0 ||
+      placeChanged
     ) {
       return c.json({ error: "Forbidden" }, 403);
     }
@@ -134,15 +175,28 @@ meals.patch("/:id", async (c) => {
       .run();
   } else {
     const now = new Date().toISOString();
-    const mealType =
-      body.meal_type !== undefined
-        ? parseMealTypeFromJson(body.meal_type, existing.meal_type)
-        : existing.meal_type;
+    let eatenAt = existing.eaten_at;
+    if (body.eaten_at !== undefined) {
+      const parsed = parseInstant(body.eaten_at);
+      if (!parsed) {
+        return c.json({ error: "eaten_at must be an ISO timestamp, e.g. 2026-12-05T12:30:00-08:00" }, 400);
+      }
+      eatenAt = parsed;
+    }
+    let mealType: string;
+    try {
+      mealType =
+        body.meal_type !== undefined
+          ? parseMealTypeFromJson(body.meal_type, existing.meal_type)
+          : existing.meal_type;
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Invalid meal_type" }, 400);
+    }
     await c.env.DB.prepare(
       "UPDATE meal_entries SET eaten_at = ?, meal_type = ?, user_notes = ?, dietitian_notes = ?, updated_at = ? WHERE id = ?",
     )
       .bind(
-        body.eaten_at ?? existing.eaten_at,
+        eatenAt,
         mealType,
         body.user_notes !== undefined ? body.user_notes : existing.user_notes,
         body.dietitian_notes !== undefined
@@ -152,6 +206,27 @@ meals.patch("/:id", async (c) => {
         mealId,
       )
       .run();
+    if (placeChanged) {
+      // A new tz without a city derives the city from the zone.
+      const tz = placeInput.tz ?? existing.tz;
+      const city =
+        placeInput.city !== undefined
+          ? placeInput.city
+          : placeInput.tz
+            ? (await resolvePlace(c.env, { tz: placeInput.tz }, eatenAt))?.city ?? null
+            : existing.city;
+      await c.env.DB.prepare("UPDATE meal_entries SET tz = ?, city = ? WHERE id = ?")
+        .bind(tz, city, mealId)
+        .run();
+    }
+    if (contextKeys.length) {
+      // Column names come from the fixed MEAL_CONTEXT_FIELDS whitelist.
+      await c.env.DB.prepare(
+        `UPDATE meal_entries SET ${contextKeys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`,
+      )
+        .bind(...contextKeys.map((k) => context[k] ?? null), mealId)
+        .run();
+    }
   }
 
   const meal = await getMeal(c.env.DB, mealId);
@@ -199,7 +274,7 @@ meals.post("/:id/photos", async (c) => {
     const file = entry as File;
     const photoId = crypto.randomUUID();
     const r2Key = `meals/${mealId}/${photoId}`;
-    const takenAt = photoTimestamps[i] || new Date().toISOString();
+    const takenAt = parseInstant(photoTimestamps[i]) ?? new Date().toISOString();
 
     await c.env.PHOTOS.put(r2Key, file.stream(), {
       httpMetadata: { contentType: resolveImageMimeType(file) },

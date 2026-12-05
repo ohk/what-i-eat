@@ -1,7 +1,9 @@
 import { parseJsonBlock } from "./inbody-fields";
 import { isHeicMimeType } from "./image-mime";
 
-const KIMI_K26_MODEL = "@cf/moonshotai/kimi-k2.6";
+// Kimi K2.6 was deprecated on Workers AI on 2026-11-20; Gemma 4 is the
+// vision model already proven on InBody scans in this app.
+const MEAL_VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export const MEAL_ANALYZE_PROMPT = `You are a nutrition assistant looking at one or more photos of a single meal (the photos show the same meal from different angles or its separate dishes).
 
@@ -15,6 +17,10 @@ Return ONLY valid JSON with exactly this shape:
   "macros": { "carb": number, "protein": number, "fat": number },
   "macros_grams": { "carb": number, "protein": number, "fat": number },
   "calories_kcal": number,
+  "fiber_g": number,
+  "sugar_g": number,
+  "sodium_mg": number,
+  "ultra_processed": boolean,
   "dominant_macro": "carb" | "protein" | "fat",
   "balance": "one short sentence on how balanced the meal is (e.g. well balanced, carb-heavy, low on vegetables)",
   "balance_score": number,
@@ -28,6 +34,8 @@ Rules:
 - "macros_grams" are estimated grams of carbs, protein, and fat in the consumed portion only.
 - "calories_kcal" MUST equal 4 × carbs_g + 4 × protein_g + 9 × fat_g (round to nearest integer).
 - "macros" values are calorie-percent from each macronutrient and MUST sum to 100; derive from macros_grams and calories_kcal.
+- "fiber_g", "sugar_g" (total sugars) and "sodium_mg" are rough estimates for the consumed portion.
+- "ultra_processed" is true when most of the meal is ultra-processed food (packaged snacks, fast food, sweets, sugary drinks, processed meats).
 - "dominant_macro" is whichever of carb/protein/fat is highest in "macros".
 - "balance_score" is an integer from 1 (poorly balanced) to 5 (very balanced).
 - Provide 1-3 short, practical "recommendations".
@@ -47,6 +55,11 @@ export interface MealAnalysis {
   macros_grams?: { carb: number; protein: number; fat: number };
   /** Optional: estimated total kcal. Absent on older stored analyses. */
   calories_kcal?: number;
+  /** Optional nutrient estimates (absent on analyses before 0.21). */
+  fiber_g?: number;
+  sugar_g?: number;
+  sodium_mg?: number;
+  ultra_processed?: boolean;
   dominant_macro: "carb" | "protein" | "fat";
   balance: string;
   balance_score: number;
@@ -180,6 +193,14 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
     }
   }
 
+  for (const key of ["fiber_g", "sugar_g", "sodium_mg"] as const) {
+    const n = Number(raw[key]);
+    if (raw[key] != null && Number.isFinite(n) && n >= 0) analysis[key] = Math.round(n);
+  }
+  if (typeof raw.ultra_processed === "boolean") {
+    analysis.ultra_processed = raw.ultra_processed;
+  }
+
   if (!analysis.calories_kcal) {
     const calories = pickNumber(raw.calories_kcal);
     if (calories > 0) {
@@ -201,7 +222,7 @@ User notes (authoritative — only count food actually consumed; exclude anythin
 ${trimmed}`;
 }
 
-async function runKimiMealAnalysis(
+async function runMealVisionAnalysis(
   ai: Ai,
   images: MealAnalysisImage[],
   userNotes?: string | null,
@@ -220,14 +241,14 @@ async function runKimiMealAnalysis(
     },
   ];
 
-  const response = (await ai.run(KIMI_K26_MODEL, {
+  const response = (await ai.run(MEAL_VISION_MODEL, {
     messages: [
       { role: "system", content: MEAL_ANALYZE_PROMPT },
       { role: "user", content: userContent },
     ],
     response_format: { type: "json_object" },
     max_completion_tokens: 1024,
-    chat_template_kwargs: { thinking: false } as { enable_thinking?: boolean },
+    chat_template_kwargs: { enable_thinking: false },
   })) as {
     choices?: Array<{ message?: { content?: string | null } }>;
   };
@@ -245,7 +266,7 @@ export async function analyzeMealPhotos(
     throw new Error("No analyzable photos found for this meal.");
   }
 
-  const raw = await runKimiMealAnalysis(ai, usable, userNotes);
+  const raw = await runMealVisionAnalysis(ai, usable, userNotes);
   if (!raw) {
     throw new Error("AI returned no content. Try again.");
   }

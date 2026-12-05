@@ -9,6 +9,10 @@ import comments from "./routes/comments";
 import exportRoute from "./routes/export";
 import push from "./routes/push";
 import reports from "./routes/reports";
+import health from "./routes/health";
+import goals from "./routes/goals";
+import checkins from "./routes/checkins";
+import location from "./routes/location";
 import { sendMealReminders } from "./lib/reminders";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -22,6 +26,10 @@ app.route("/api/comments", comments);
 app.route("/api/export", exportRoute);
 app.route("/api/push", push);
 app.route("/api/reports", reports);
+app.route("/api/health", health);
+app.route("/api/goals", goals);
+app.route("/api/checkins", checkins);
+app.route("/api/location", location);
 
 export default {
   fetch: app.fetch,

@@ -43,7 +43,7 @@ export async function listMeals(
 
   const { results: entries } = await db
     .prepare(
-      `SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries${where} ORDER BY eaten_at DESC`,
+      `SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries${where} ORDER BY eaten_at DESC`,
     )
     .bind(...binds)
     .all<MealEntry>();
@@ -80,7 +80,7 @@ export async function getMeal(
 ): Promise<MealWithPhotos | null> {
   const entry = await db
     .prepare(
-      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries WHERE id = ?",
+      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries WHERE id = ?",
     )
     .bind(id)
     .first<MealEntry>();

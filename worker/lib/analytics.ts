@@ -1,3 +1,4 @@
+import { localDate } from "./tz";
 import type {
   AnalyticsPeriod,
   AnalyticsSummary,
@@ -92,6 +93,7 @@ function delta(
 
 function buildMacroTrend(
   rows: { eaten_at: string; ai_analysis: string | null }[],
+  tz: string,
 ): MacroTrendPoint[] {
   const byDay = new Map<
     string,
@@ -119,7 +121,7 @@ function buildMacroTrend(
     const macros = parsed.macros;
     if (!macros) continue;
 
-    const day = meal.eaten_at.slice(0, 10);
+    const day = localDate(meal.eaten_at, tz);
     const entry = byDay.get(day) ?? {
       carb: 0,
       protein: 0,
@@ -156,6 +158,7 @@ function buildMacroTrend(
 
 function buildKcalTrend(
   rows: { eaten_at: string; ai_analysis: string | null }[],
+  tz: string,
 ): KcalTrendPoint[] {
   const byDay = new Map<string, { kcal: number; count: number }>();
 
@@ -170,7 +173,7 @@ function buildKcalTrend(
     const kcal = Number(parsed.calories_kcal);
     if (!Number.isFinite(kcal) || kcal <= 0) continue;
 
-    const day = meal.eaten_at.slice(0, 10);
+    const day = localDate(meal.eaten_at, tz);
     const entry = byDay.get(day) ?? { kcal: 0, count: 0 };
     entry.kcal += kcal;
     entry.count += 1;
@@ -186,6 +189,7 @@ async function mealAnalytics(
   db: D1Database,
   start: string,
   end: string,
+  tz: string,
 ): Promise<MealAnalytics> {
   const { results: meals } = await db
     .prepare(
@@ -240,17 +244,19 @@ async function mealAnalytics(
     active_days: activeDays,
     avg_per_day: total > 0 ? Math.round((total / spanDays) * 10) / 10 : 0,
     by_type: byType,
-    macro_trend: buildMacroTrend(rows),
-    kcal_trend: buildKcalTrend(rows),
+    macro_trend: buildMacroTrend(rows, tz),
+    kcal_trend: buildKcalTrend(rows, tz),
   };
 }
 
+/** `tz`: the zone days are grouped in (the viewer's). */
 export async function buildAnalytics(
   db: D1Database,
   period: AnalyticsPeriod,
+  tz = "UTC",
 ): Promise<AnalyticsSummary> {
   const { start, end } = periodBounds(period);
-  const meals = await mealAnalytics(db, start, end);
+  const meals = await mealAnalytics(db, start, end, tz);
 
   const historyRows = await listInBodyResultsSince(db, start);
   const history = historyRows.map(toSnapshot);

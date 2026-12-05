@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
+import { parseInstant } from "../lib/tz";
+import { parsePlaceInput, resolvePlace } from "../lib/location";
 import {
   extractInBodyFromImage,
   listAvailableExtractModels,
@@ -158,6 +160,7 @@ inbody.post("/", async (c) => {
     let notes: string | null = null;
     let scanR2Key: string | null = null;
     let metrics;
+    let placeInput: { tz?: string; city?: string | null } = {};
 
     if (contentType.includes("multipart/form-data")) {
       const form = await c.req.formData();
@@ -166,6 +169,7 @@ inbody.post("/", async (c) => {
           ? String(form.get("measured_at"))
           : measuredAt;
       metrics = parseInBodyMetricsFromForm(form);
+      placeInput = parsePlaceInput(form.get("tz"), form.get("city") ?? undefined);
       const notesValue = form.get("user_notes") ?? form.get("notes");
       notes =
         typeof notesValue === "string" ? notesValue.trim() || null : null;
@@ -178,11 +182,19 @@ inbody.post("/", async (c) => {
       const body = await c.req.json<{
         measured_at?: string;
         notes?: string | null;
+        tz?: string;
+        city?: string;
       } & Parameters<typeof parseInBodyMetricsFromJson>[0]>();
       measuredAt = body.measured_at ?? measuredAt;
+      placeInput = parsePlaceInput(body.tz, body.city);
       metrics = parseInBodyMetricsFromJson(body);
       notes = typeof body.notes === "string" ? body.notes.trim() || null : null;
     }
+
+    const parsedAt = parseInstant(measuredAt);
+    if (!parsedAt) throw new Error("measured_at must be an ISO timestamp, e.g. 2026-12-01T08:00:00-08:00");
+    measuredAt = parsedAt;
+    const place = await resolvePlace(c.env, placeInput, measuredAt);
 
     await c.env.DB.prepare(
       `INSERT INTO inbody_results (
@@ -191,8 +203,8 @@ inbody.post("/", async (c) => {
         intracellular_water_kg, extracellular_water_kg, dry_lean_mass_kg, ecw_tbw,
         segmental_lean_right_arm_kg, segmental_lean_left_arm_kg, segmental_lean_trunk_kg,
         segmental_lean_right_leg_kg, segmental_lean_left_leg_kg,
-        notes, scan_r2_key, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        notes, scan_r2_key, tz, city, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -215,6 +227,8 @@ inbody.post("/", async (c) => {
         metrics.segmental_lean_left_leg_kg ?? null,
         notes,
         scanR2Key,
+        place?.tz ?? null,
+        place?.city ?? null,
         now,
         now,
       )
@@ -283,7 +297,7 @@ inbody.patch("/:id", async (c) => {
       )
         .bind(
           typeof form.get("measured_at") === "string"
-            ? String(form.get("measured_at"))
+            ? (parseInstant(form.get("measured_at")) ?? existing.measured_at)
             : existing.measured_at,
           parseRequiredNumber(
             form.get("weight_kg") ?? existing.weight_kg,
@@ -361,7 +375,7 @@ inbody.patch("/:id", async (c) => {
         WHERE id = ?`,
       )
         .bind(
-          body.measured_at ?? existing.measured_at,
+          (body.measured_at !== undefined ? parseInstant(body.measured_at) : null) ?? existing.measured_at,
           body.weight_kg !== undefined
             ? parseRequiredNumber(body.weight_kg, "weight_kg")
             : existing.weight_kg,

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AnalyticsPeriod, Env, Role } from "../types";
 import { buildAnalytics } from "../lib/analytics";
 import { getAccessKey, validateKey } from "../lib/auth";
+import { viewerTimeZone } from "../lib/location";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -25,15 +26,16 @@ analytics.get("/", async (c) => {
   const period: AnalyticsPeriod =
     periodParam === "month" || periodParam === "all" ? periodParam : "week";
 
-  const summary = await buildAnalytics(c.env.DB, period);
+  const summary = await buildAnalytics(c.env.DB, period, await viewerTimeZone(c.env, c.req));
   return c.json(summary);
 });
 
 analytics.get("/sync", async (c) => {
+  const tz = await viewerTimeZone(c.env, c.req);
   const [week, month, all] = await Promise.all([
-    buildAnalytics(c.env.DB, "week"),
-    buildAnalytics(c.env.DB, "month"),
-    buildAnalytics(c.env.DB, "all"),
+    buildAnalytics(c.env.DB, "week", tz),
+    buildAnalytics(c.env.DB, "month", tz),
+    buildAnalytics(c.env.DB, "all", tz),
   ]);
   return c.json({ week, month, all });
 });

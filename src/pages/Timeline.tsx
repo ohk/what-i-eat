@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   analyzeMeal,
+  browserTimeZone,
   clearAccessKey,
   getRole,
   listMeals,
@@ -69,6 +70,14 @@ function MealRow({
     >
       <p className="mb-2 text-sm font-semibold">
         {format(parseISO(meal.eaten_at), "h:mm a")}
+        {meal.tz && meal.tz !== browserTimeZone() && (
+          <span className="ml-2 text-xs font-medium text-sky-700">
+            {new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: meal.tz }).format(
+              parseISO(meal.eaten_at),
+            )}{" "}
+            in {meal.city ?? meal.tz.split("/").pop()?.replace(/_/g, " ")}
+          </span>
+        )}
       </p>
 
       <PhotoGrid photos={meal.photos} onPhotoClick={onPhotoClick} />

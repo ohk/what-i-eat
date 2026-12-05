@@ -10,6 +10,8 @@ interface AppShellProps {
   className?: string;
   fab?: ReactNode;
   showUnits?: boolean;
+  /** Wider content column on large screens (data-dense pages). */
+  wide?: boolean;
 }
 
 export function AppShell({
@@ -20,18 +22,20 @@ export function AppShell({
   className,
   fab,
   showUnits = false,
+  wide = false,
 }: AppShellProps) {
+  const width = wide ? "lg:max-w-6xl xl:max-w-7xl" : "lg:max-w-5xl";
   return (
-    <div className={cn("min-h-dvh bg-background safe-top", className)}>
-      <header className="glass-nav sticky top-0 z-40 border-b border-border/50">
-        <div className="mx-auto flex max-w-2xl items-end justify-between gap-4 px-4 pb-3 pt-4 lg:max-w-5xl">
+    <div className={cn("min-h-dvh safe-top", className)}>
+      <header className="glass-nav sticky top-0 z-40 border-b border-white/60 shadow-[0_1px_0_oklch(0.3_0.03_265/0.05)]">
+        <div className={cn("mx-auto flex max-w-2xl items-end justify-between gap-4 px-4 pb-3 pt-4", width)}>
           <div className="min-w-0">
             {subtitle && (
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="text-[0.8125rem] font-medium text-muted-foreground">
                 {subtitle}
               </p>
             )}
-            <h1 className="truncate text-[1.75rem] font-bold tracking-tight">
+            <h1 className="truncate text-[1.875rem] font-bold leading-tight tracking-[-0.035em]">
               {title}
             </h1>
           </div>
@@ -41,7 +45,7 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-4 py-4 pb-nav lg:max-w-5xl">
+      <main className={cn("mx-auto max-w-2xl px-4 py-4 pb-nav", width)}>
         {children}
       </main>
       {fab}

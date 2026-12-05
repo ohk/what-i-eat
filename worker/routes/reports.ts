@@ -2,6 +2,17 @@ import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
 import { getLatestInBodyBefore } from "../lib/inbody-db";
+import {
+  buildTrends,
+  buildWeekReview,
+  generateAiSummary,
+} from "../lib/week-review";
+import {
+  isDateString,
+  localDate,
+  mondayOf,
+} from "../lib/tz";
+import { viewerTimeZone } from "../lib/location";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -172,6 +183,138 @@ reports.get("/weekly", async (c) => {
     meals.length > 0 ? await buildNarrative(c.env, summary) : null;
 
   return c.json({ ...summary, narrative });
+});
+
+/**
+ * The week and zone to present: `tz` (query/body) or the `X-Timezone` header
+ * (the web app sends the viewer's browser zone), else where the owner is now.
+ */
+async function resolveWeek(
+  env: Env,
+  startParam: string | undefined,
+  tzHint: string | undefined,
+  headerTz: string | undefined,
+): Promise<{ weekStart: string; tz: string }> {
+  const tz = await viewerTimeZone(env, { query: () => tzHint, header: () => headerTz });
+  const anchor = isDateString(startParam) ? startParam : localDate(new Date(), tz);
+  return { weekStart: mondayOf(anchor), tz };
+}
+
+/**
+ * GET /api/reports/week?start=YYYY-MM-DD&tz=Area/City
+ * Day-by-day review for the dietitian: meals with macros + photos, water,
+ * phone health metrics, workouts, body weight, notes and cached AI summary.
+ */
+reports.get("/week", async (c) => {
+  const { weekStart, tz } = await resolveWeek(c.env, c.req.query("start"), c.req.query("tz"), c.req.header("X-Timezone"));
+  return c.json(await buildWeekReview(c.env, weekStart, tz));
+});
+
+/** PUT /api/reports/week/note { start, note } — dietitian's weekly feedback. */
+reports.put("/week/note", async (c) => {
+  if (c.get("role") !== "dietitian") {
+    return c.json({ error: "Only the dietitian can edit the weekly note" }, 403);
+  }
+  const body = (await c.req.json().catch(() => null)) as {
+    start?: string;
+    note?: unknown;
+  } | null;
+  if (!body || !isDateString(body.start)) {
+    return c.json({ error: "start (YYYY-MM-DD) is required" }, 400);
+  }
+  const note =
+    typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
+  const weekStart = mondayOf(body.start);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    `INSERT INTO weekly_reviews (week_start, dietitian_note, dietitian_note_updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT (week_start) DO UPDATE SET dietitian_note = excluded.dietitian_note,
+       dietitian_note_updated_at = excluded.dietitian_note_updated_at`,
+  )
+    .bind(weekStart, note, now)
+    .run();
+  return c.json({ week_start: weekStart, dietitian_note: note, dietitian_note_updated_at: now });
+});
+
+/** POST /api/reports/week/summary { start, tz? } — (re)generate the AI summary. */
+reports.post("/week/summary", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    start?: string;
+    tz?: string;
+  };
+  const { weekStart, tz } = await resolveWeek(c.env, body.start, body.tz, c.req.header("X-Timezone"));
+  const review = await buildWeekReview(c.env, weekStart, tz);
+  if (review.summary.meals_total === 0) {
+    return c.json({ error: "No meals logged this week" }, 400);
+  }
+  try {
+    const summary = await generateAiSummary(c.env, review);
+    const now = new Date().toISOString();
+    await c.env.DB.prepare(
+      `INSERT INTO weekly_reviews (week_start, ai_summary, ai_summary_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT (week_start) DO UPDATE SET ai_summary = excluded.ai_summary,
+         ai_summary_at = excluded.ai_summary_at`,
+    )
+      .bind(weekStart, JSON.stringify(summary), now)
+      .run();
+    return c.json({ ai_summary: summary, ai_summary_at: now });
+  } catch (e) {
+    return c.json(
+      { error: e instanceof Error ? e.message : "Summary generation failed" },
+      502,
+    );
+  }
+});
+
+/**
+ * PUT /api/reports/week/reflection — owner (the agent asks the client weekly).
+ * { start, wins?, struggles?, adherence_self?: 1-5, focus_next? }
+ */
+reports.put("/week/reflection", async (c) => {
+  if (c.get("role") !== "owner") {
+    return c.json({ error: "Only the owner can write the weekly reflection" }, 403);
+  }
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || !isDateString(body.start)) {
+    return c.json({ error: "start (YYYY-MM-DD) is required" }, 400);
+  }
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 4000) : null);
+  let adherence: number | null = null;
+  if (body.adherence_self != null) {
+    adherence = Number(body.adherence_self);
+    if (!Number.isInteger(adherence) || adherence < 1 || adherence > 5) {
+      return c.json({ error: "adherence_self must be an integer 1-5" }, 400);
+    }
+  }
+  const reflection = {
+    wins: str(body.wins),
+    struggles: str(body.struggles),
+    adherence_self: adherence,
+    focus_next: str(body.focus_next),
+  };
+  const weekStart = mondayOf(body.start);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    `INSERT INTO weekly_reviews (week_start, client_reflection, client_reflection_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT (week_start) DO UPDATE SET client_reflection = excluded.client_reflection,
+       client_reflection_at = excluded.client_reflection_at`,
+  )
+    .bind(weekStart, JSON.stringify(reflection), now)
+    .run();
+  return c.json({ week_start: weekStart, client_reflection: reflection, client_reflection_at: now });
+});
+
+/**
+ * GET /api/reports/trends?weeks=8&end=YYYY-MM-DD&tz=Area/City
+ * Weekly aggregates (intake, goals, activity, sleep, body) for the last N weeks.
+ */
+reports.get("/trends", async (c) => {
+  const { weekStart, tz } = await resolveWeek(c.env, c.req.query("end"), c.req.query("tz"), c.req.header("X-Timezone"));
+  const weeks = Math.min(26, Math.max(2, Number(c.req.query("weeks")) || 8));
+  return c.json(await buildTrends(c.env, weekStart, tz, weeks));
 });
 
 export default reports;

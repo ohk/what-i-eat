@@ -32,7 +32,8 @@ export interface InBodyExtractKeys {
 const LLAMA_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 const GEMMA_4_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const KIMI_K26_MODEL = "@cf/moonshotai/kimi-k2.6";
-const DEFAULT_EXTRACT_MODEL: InBodyExtractModel = "kimi-k2.6";
+// Kimi K2.6 was deprecated on Workers AI on 2026-11-20.
+const DEFAULT_EXTRACT_MODEL: InBodyExtractModel = "gemma-4";
 
 const WORKERS_MODELS = new Set<WorkersExtractModel>([
   "kimi-k2.6",
@@ -196,7 +197,7 @@ async function runWorkersVisionExtraction(
 export function listAvailableExtractModels(
   keys: InBodyExtractKeys = {},
 ): InBodyExtractModel[] {
-  const models: InBodyExtractModel[] = ["kimi-k2.6", "gemma-4", "llama"];
+  const models: InBodyExtractModel[] = ["gemma-4", "llama"];
   if (keys.geminiApiKey) {
     models.push("gemini-2.5-flash", "gemini-2.0-flash");
   }
@@ -241,7 +242,7 @@ export async function extractInBodyFromImage(
           mimeType,
           model as WorkersExtractModel,
         )
-      : await runWorkersVisionExtraction(ai, bytes, mimeType, "kimi-k2.6");
+      : await runWorkersVisionExtraction(ai, bytes, mimeType, DEFAULT_EXTRACT_MODEL as WorkersExtractModel);
 
   if (!raw) {
     throw new Error("Could not read the scan. Try a clearer photo.");

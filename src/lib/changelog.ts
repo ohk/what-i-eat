@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 19;
+const MINOR = 20;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,23 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.20",
+    date: "2026-12-05",
+    changes: [
+      "New Week review for dietitians with four tabs: Overview (goal scorecard, needs-attention flags, key numbers vs last week), Food diary (days × meals grid with daily totals), Trends (8–12 weeks) and Goals.",
+      "Dietitian goals: protein, fiber, vegetable-rich meals, last-meal time, water, steps, sleep, logging, workouts, calories and alcohol, with ✓/✗ per day.",
+      "Meals can record hunger, fullness, location, mood, portion eaten, or be marked as skipped; meal analysis now estimates fiber, sugar, sodium and ultra-processed food.",
+      "Daily check-ins (energy, mood, stress, digestion, symptoms, alcohol, caffeine, supplements) and a weekly client reflection.",
+      "Phone health data (steps, sleep, active and resting energy, workouts, weight, heart rate, glucose) can now be sent to the app and appears alongside meals, including energy in vs. out.",
+      "Dietitians can write weekly feedback and generate an AI week summary with wins, concerns, suggestions and questions for the client.",
+      "Dietitians now land on the Week review when they open the app.",
+      "Travel-friendly times: everything is stored in UTC, each meal, water entry and check-in remembers the city it was logged in, and every view converts to your own time zone (with \"19:00 in New York\" shown when it differs).",
+      "Agent-ready API docs at /llms.txt (plus /llms-full.txt) describing every endpoint and how to use it.",
+      "A fresh look across the app: frosted glass panels over a soft colour backdrop, a floating glass tab bar, Liquid Glass tabs and buttons, and the Inter typeface.",
+      "Meal photo analysis and InBody scan reading moved to a supported AI model after the previous one was retired.",
+    ],
+  },
   {
     version: "0.19",
     date: "2026-07-04",

@@ -6,6 +6,13 @@
 OWNER_ACCESS_KEY=
 DIETITIAN_ACCESS_KEY=
 
+# Optional — write-only key for phone health uploads (POST /api/health/ingest).
+# HEALTH_INGEST_KEY=
+
+# Optional — home IANA timezone. Fallback for views until a location is set
+# with PUT /api/location (all timestamps are stored in UTC).
+# USER_TIMEZONE=America/Los_Angeles
+
 # Optional — enable external vision models for InBody scan extraction.
 # GEMINI_API_KEY=
 # OPENAI_API_KEY=

@@ -9,6 +9,24 @@ Private meal photo & notes tracker — Vite + React + shadcn/ui on a single Clou
 - **Storage:** D1 (SQLite) for entries, R2 for photos
 - **Auth:** Two access keys (owner + dietitian) — no passwords
 
+## API for AI agents
+
+The whole API is documented for agents at **`/llms.txt`** on the deployed app
+(index, [llmstxt.org](https://llmstxt.org) format), with one Markdown page per
+area under `/llms/` and everything in one file at `/llms-full.txt`. Sources live
+in `public/llms.txt` and `public/llms/*.md`; `llms-full.txt` is generated on
+build (`npm run llms`). Point your agent at `https://<your-app>/llms.txt`.
+
+All timestamps are stored in UTC. Records also keep the IANA time zone and
+city they were logged in (`PUT /api/location` when travelling), and views
+convert to the viewer's zone.
+
+## Health data & week review API
+
+Phone health data (steps, sleep, energy, workouts, weight…) is pushed to
+`POST /api/health/ingest`, and the dietitian's day-by-day week review is at
+`/review` (API: `GET /api/reports/week`). See **[docs/HEALTH_API.md](docs/HEALTH_API.md)**.
+
 ## Manual setup (one time)
 
 ### 1. Create Cloudflare resources

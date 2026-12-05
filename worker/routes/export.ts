@@ -33,7 +33,7 @@ async function all<T = Record<string, unknown>>(
 async function collectMeals(db: D1Database) {
   const meals = await all(
     db,
-    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
   );
   const photos = await all<{ id: string; meal_entry_id: string }>(
     db,
@@ -72,7 +72,7 @@ function toCsv(rows: Record<string, unknown>[]): string {
 
 const CSV_TABLES: Record<string, string> = {
   meals:
-    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
   photos:
     "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order FROM meal_photos ORDER BY meal_entry_id, display_order ASC",
   inbody:

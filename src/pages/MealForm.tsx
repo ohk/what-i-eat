@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   addPhotos,
   analyzeMeal,
+  browserTimeZone,
   createMeal,
   deleteMeal,
   deletePhoto,
@@ -232,6 +233,9 @@ export function MealFormPage() {
       } else {
         const form = new FormData();
         form.append("eaten_at", buildEatenAt());
+        // Where it was logged; the server derives the city from the zone.
+        const tz = browserTimeZone();
+        if (tz) form.append("tz", tz);
         form.append("meal_type", mealType.trim());
         form.append("user_notes", userNotes);
         for (const p of pendingPhotos) {

@@ -1,25 +1,32 @@
 @import "tailwindcss";
 @import "react-day-picker/style.css";
 
+/* The app is light-only for now: dark styles apply only under a `.dark` class,
+   not from the OS setting (the glass components ship dark: variants). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
-  --color-background: oklch(0.97 0.005 260);
-  --color-foreground: oklch(0.145 0 0);
+  /* 2027 refresh: cool porcelain base, ink text, electric-indigo accent. */
+  --color-background: oklch(0.972 0.008 255);
+  --color-foreground: oklch(0.2 0.02 265);
   --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0.145 0 0);
-  --color-primary: oklch(0.58 0.19 255);
+  --color-card-foreground: oklch(0.2 0.02 265);
+  --color-primary: oklch(0.56 0.21 268);
   --color-primary-foreground: oklch(1 0 0);
-  --color-secondary: oklch(0.96 0.01 260);
-  --color-secondary-foreground: oklch(0.35 0.02 260);
-  --color-muted: oklch(0.94 0.005 260);
-  --color-muted-foreground: oklch(0.5 0.01 260);
-  --color-accent: oklch(0.96 0.01 260);
-  --color-accent-foreground: oklch(0.25 0.02 260);
-  --color-destructive: oklch(0.55 0.22 25);
+  --color-secondary: oklch(0.95 0.012 265);
+  --color-secondary-foreground: oklch(0.32 0.03 265);
+  --color-muted: oklch(0.945 0.008 260);
+  --color-muted-foreground: oklch(0.52 0.02 262);
+  --color-accent: oklch(0.95 0.015 268);
+  --color-accent-foreground: oklch(0.25 0.03 268);
+  --color-destructive: oklch(0.58 0.21 22);
   --color-destructive-foreground: oklch(1 0 0);
-  --color-border: oklch(0.9 0.005 260);
-  --color-input: oklch(0.92 0.005 260);
-  --color-ring: oklch(0.58 0.19 255);
-  --radius: 0.75rem;
+  --color-border: oklch(0.915 0.008 260);
+  --color-input: oklch(0.93 0.008 260);
+  --color-ring: oklch(0.56 0.21 268);
+  --radius: 1rem;
+  --font-sans: "Inter Variable", "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -36,14 +43,9 @@ body {
   min-height: 100dvh;
   background: var(--color-background);
   color: var(--color-foreground);
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    "SF Pro Text",
-    "SF Pro Display",
-    system-ui,
-    sans-serif;
-  letter-spacing: -0.01em;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01", "ss03";
+  letter-spacing: -0.011em;
 }
 
 .safe-bottom {
@@ -60,11 +62,33 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/* Ambient colour field behind the whole app: gives the glass something to
+   bend and the frosted panels a soft tint. Painted with radial gradients only
+   (the glass engine reads those). */
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 40rem at -10% -10%, oklch(0.86 0.09 250 / 0.55), transparent 60%),
+    radial-gradient(50rem 36rem at 110% 0%, oklch(0.87 0.08 300 / 0.45), transparent 60%),
+    radial-gradient(56rem 40rem at 90% 105%, oklch(0.9 0.08 165 / 0.45), transparent 60%),
+    radial-gradient(44rem 30rem at 0% 100%, oklch(0.92 0.07 70 / 0.4), transparent 60%),
+    var(--color-background);
+}
+
+/* Frosted panel: the basic surface for grouped content. */
 .inset-group {
-  background: var(--color-card);
-  border-radius: 0.75rem;
+  background: oklch(1 0 0 / 0.74);
+  backdrop-filter: saturate(170%) blur(22px);
+  -webkit-backdrop-filter: saturate(170%) blur(22px);
+  border: 1px solid oklch(1 0 0 / 0.75);
+  border-radius: 1.25rem;
   overflow: hidden;
-  box-shadow: 0 0.5px 0 oklch(0 0 0 / 0.04);
+  box-shadow:
+    0 1px 1px oklch(0.3 0.03 265 / 0.04),
+    0 12px 32px -16px oklch(0.3 0.06 265 / 0.18);
 }
 
 .inset-group-row {
@@ -77,11 +101,34 @@ body {
 
 .section-label {
   font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--color-muted-foreground);
-  padding: 0 1rem 0.375rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: oklch(0.42 0.025 265);
+  padding: 0 0.25rem 0.5rem;
+}
+
+/* Big numbers: tight, tabular, slightly heavier. */
+.metric {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.enter {
+  animation: enter 420ms var(--ease-out-soft) both;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter {
+    animation: none;
+  }
 }
 
 .day-header {
@@ -92,22 +139,23 @@ body {
 }
 
 .glass-nav {
-  background: oklch(0.97 0.005 260 / 0.92);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  background: oklch(0.985 0.006 255 / 0.62);
+  backdrop-filter: saturate(180%) blur(28px);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
 }
 
 /* Fallback for browsers without backdrop-filter support: use a fully opaque
    background so scrolling content is never visible through the bars. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-nav {
-    background: var(--color-background);
+  .glass-nav,
+  .inset-group {
+    background: var(--color-card);
   }
 }
 
 .rdp-root {
   --rdp-accent-color: var(--color-primary);
-  --rdp-accent-background-color: oklch(0.58 0.19 255 / 0.12);
+  --rdp-accent-background-color: oklch(0.56 0.21 268 / 0.12);
   --rdp-day-height: 2.25rem;
   --rdp-day-width: 2.25rem;
   --rdp-day_button-height: 2.25rem;

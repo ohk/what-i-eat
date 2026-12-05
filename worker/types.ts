@@ -11,6 +11,10 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  /** Write-only key for POST /api/health/ingest (phone automations). */
+  HEALTH_INGEST_KEY?: string;
+  /** Owner's IANA timezone (e.g. "Europe/Istanbul"); defines day boundaries. */
+  USER_TIMEZONE?: string;
 }
 
 export interface MealEntry {
@@ -21,6 +25,16 @@ export interface MealEntry {
   dietitian_notes: string | null;
   ai_analysis: string | null;
   ai_analyzed_at: string | null;
+  hunger_before: number | null;
+  fullness_after: number | null;
+  location: string | null;
+  mood: string | null;
+  portion_pct: number | null;
+  /** 1 = intentionally skipped meal (vs. simply not logged). */
+  skipped: number;
+  /** IANA zone and city the meal was logged in (eaten_at itself is UTC). */
+  tz: string | null;
+  city: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +73,9 @@ export interface InBodyResult {
   segmental_lean_left_leg_kg: number | null;
   notes: string | null;
   scan_r2_key: string | null;
+  /** Where the scan was taken (measured_at itself is UTC). */
+  tz?: string | null;
+  city?: string | null;
   created_at: string;
   updated_at: string;
 }

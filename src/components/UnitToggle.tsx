@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { GlassTabs } from "@/components/liquid-glass";
 import {
   getUnitSystem,
   setUnitSystem,
   type UnitSystem,
 } from "@/lib/units";
-import { cn } from "@/lib/utils";
 
 export function UnitToggle({ className }: { className?: string }) {
   const [system, setSystem] = useState<UnitSystem>(() => getUnitSystem());
@@ -25,31 +24,17 @@ export function UnitToggle({ className }: { className?: string }) {
   }
 
   return (
-    <div
-      className={cn(
-        "inline-flex rounded-full bg-muted p-0.5 text-xs font-medium",
-        className,
-      )}
-    >
-      <Button
-        type="button"
-        size="sm"
-        variant={system === "us" ? "default" : "ghost"}
-        className="h-7 rounded-full px-3"
-        onClick={() => select("us")}
-      >
-        US
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant={system === "metric" ? "default" : "ghost"}
-        className="h-7 rounded-full px-3"
-        onClick={() => select("metric")}
-      >
-        Metric
-      </Button>
-    </div>
+    <GlassTabs
+      aria-label="Units"
+      size="sm"
+      value={system}
+      onValueChange={select}
+      className={className}
+      options={[
+        { value: "us", label: "US" },
+        { value: "metric", label: "Metric" },
+      ]}
+    />
   );
 }
 

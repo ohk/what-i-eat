@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, MealPhoto, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
+import { parseInstant } from "../lib/tz";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -67,6 +68,15 @@ photos.patch("/:id", async (c) => {
     rotation?: number;
   }>();
 
+  let takenAt = row.photo_taken_at;
+  if (body.photo_taken_at !== undefined) {
+    const parsed = parseInstant(body.photo_taken_at);
+    if (!parsed) {
+      return c.json({ error: "photo_taken_at must be an ISO timestamp" }, 400);
+    }
+    takenAt = parsed;
+  }
+
   const rotation =
     body.rotation === undefined
       ? row.rotation
@@ -76,7 +86,7 @@ photos.patch("/:id", async (c) => {
     "UPDATE meal_photos SET photo_taken_at = ?, display_order = ?, rotation = ? WHERE id = ?",
   )
     .bind(
-      body.photo_taken_at ?? row.photo_taken_at,
+      takenAt,
       body.display_order ?? row.display_order,
       rotation,
       photoId,

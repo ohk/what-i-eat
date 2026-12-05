@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -11,7 +12,7 @@ import { SettingsPage } from "@/pages/Settings";
 import { TimelinePage } from "@/pages/Timeline";
 import { UnlockPage } from "@/pages/Unlock";
 import { WeekViewPage } from "@/pages/WeekView";
-import { WeeklyReportPage } from "@/pages/WeeklyReport";
+import { WeekReviewPage } from "@/pages/WeekReview";
 import { getAccessKey } from "@/lib/api";
 import "./index.css";
 
@@ -42,7 +43,8 @@ function AppRoutes() {
           <Route path="/inbody/new" element={<InBodyFormPage />} />
           <Route path="/inbody/:id/edit" element={<InBodyFormPage />} />
           <Route path="/progress" element={<ProgressPage />} />
-          <Route path="/report" element={<WeeklyReportPage />} />
+          <Route path="/review" element={<WeekReviewPage />} />
+          <Route path="/report" element={<Navigate to="/review" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

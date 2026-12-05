@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { getKeyFromUrl, stripKeyFromUrl, unlockWithKey } from "@/lib/api";
+import {
+  getKeyFromUrl,
+  homePathForRole,
+  stripKeyFromUrl,
+  unlockWithKey,
+} from "@/lib/api";
 
 export function UrlKeyBootstrap({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -17,11 +22,11 @@ export function UrlKeyBootstrap({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     unlockWithKey(urlKey)
-      .then(() => {
+      .then((role) => {
         if (cancelled) return;
         stripKeyFromUrl();
         if (location.pathname === "/") {
-          navigate("/meals", { replace: true });
+          navigate(homePathForRole(role), { replace: true });
         } else {
           navigate(
             { pathname: location.pathname, search: window.location.search },

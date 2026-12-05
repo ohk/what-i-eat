@@ -31,7 +31,8 @@ export default defineConfig(({ command }) => ({
         globIgnores: ["**/heic-to-*.js", "**/heic2any-*.js"],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        // Agent docs (llms.txt, /llms/*.md) are plain files, not app routes.
+        navigateFallbackDenylist: [/^\/api\//, /^\/llms/],
       },
       manifest: {
         name: "What I Eat",

@@ -1,0 +1,671 @@
+# What I Eat
+
+> Private food and health tracker for one person (the owner) and their dietitian. The owner logs meals (photos plus notes), water, daily check-ins and phone health data through a JSON/multipart HTTP API, usually via an AI agent. The dietitian reviews the week in the web UI and sets the goals the agent coaches toward.
+
+Everything lives under `/api` on this same origin. Every request needs an access key: `X-Access-Key: <key>` or `Authorization: Bearer <key>`. There is no sign-up, OAuth or public data. Keys are issued by the owner. Use the owner key for an agent acting for the owner.
+
+All timestamps are UTC (ISO 8601). Each record also stores the time zone and city it was logged in, because the owner travels, and day-based views convert to the viewer's zone. Before acting, read [Getting started](/llms/getting-started.md): roles, time rules, travel, errors and a suggested daily routine. The pages below are plain Markdown. [llms-full.txt](/llms-full.txt) has all of them in one file.
+
+## Docs
+
+- [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis, edits, photos, comments
+- [Water](/llms/water.md): log and read water intake
+- [Goals and check-ins](/llms/goals-checkins.md): the dietitian's targets to coach toward, and the daily wellbeing check-in
+- [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
+- [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
+- [Body composition (InBody)](/llms/inbody.md): InBody scans and the AI scan extraction
+
+## Optional
+
+- [Export and misc](/llms/export.md): full JSON/CSV export, `whoami`, analytics, push notifications
+
+---
+
+<!-- /llms/getting-started.md -->
+
+# Getting started
+
+What I Eat is a single-user tracker. One **owner** (the person being tracked)
+and one **dietitian** share it. There are no user accounts, only access keys.
+
+## Base URL and auth
+
+All endpoints live under `/api` on the origin that served this file.
+
+Send the key on every request, in either form:
+
+```http
+X-Access-Key: <key>
+Authorization: Bearer <key>
+```
+
+| Key | Role | Can do |
+| --- | --- | --- |
+| Owner key | `owner` | Everything: log, edit and delete meals, water, check-ins, health data and InBody; set goals; write the weekly reflection |
+| Dietitian key | `dietitian` | Read everything; write dietitian notes on meals, weekly feedback and comments; set goals |
+| Health ingest key | — | **Only** `POST /api/health/ingest`. Meant for a phone automation |
+
+An agent working for the owner uses the owner key. Check which role a key has:
+
+```http
+GET /api/meals/whoami          → { "role": "owner" }
+```
+
+Never put a key in a URL, a log or a message to anyone else.
+
+## Conventions
+
+- **Bodies.** JSON, except where a page says multipart (meal photos, InBody
+  scans). Send `Content-Type: application/json` with JSON bodies.
+- **Errors.** A non-2xx status with `{ "error": "message" }`. 400 = invalid
+  input (the message says which field), 401 = missing or wrong key,
+  403 = this role may not do it, 404 = unknown id.
+- **IDs.** UUID strings.
+- **Timestamps are UTC.** Every instant (`eaten_at`, `logged_at`,
+  `measured_at`, …) is stored and returned as UTC ISO 8601
+  (`2026-12-05T20:30:00.000Z`). Send them with an offset or `Z`
+  (`2026-12-05T12:30:00-08:00`); the server converts. A timestamp without an
+  offset is rejected (400), except in health ingest.
+- **Every record keeps where it was logged.** Meals, water, check-ins and
+  InBody results store `tz` (IANA zone, e.g. `Asia/Tokyo`) and `city`. Send
+  them, or set the owner's location once (see Travel below) and they default
+  to it.
+- **Views convert to the viewer's zone.** Endpoints that group by day or show
+  clock times (week review, trends, water day totals) use, in order: the `tz`
+  query parameter, the `X-Timezone` request header, else **where the owner is
+  now** (their current location), else the home zone. An agent normally sends
+  nothing and gets the owner's local view.
+- **Clock rules follow the place.** "Last meal by 20:00" and late-meal flags
+  use the local time where the meal was eaten, so a 21:30 dinner in Tokyo is
+  late no matter where the dietitian reads it. Week review meals carry both
+  `time` (viewer's clock) and `local_time` (clock where eaten).
+- **Dates** (`YYYY-MM-DD`) are calendar days. For check-ins and health daily
+  totals, use the owner's local date where they were that day.
+- **Weeks** run Monday to Sunday.
+- **Units** are metric everywhere in the API (g, ml, kg, km, kcal, cm). The UI
+  converts for display.
+- **Partial updates.** `PATCH` and `PUT /api/checkins/:date` change only the
+  fields you send.
+
+## Travel
+
+The owner moves around. When they arrive somewhere new, record it:
+
+```http
+PUT /api/location
+{ "tz": "Asia/Tokyo", "city": "Tokyo", "country": "Japan",
+  "since": "2026-12-08T15:20:00+09:00" }
+```
+
+`since` (optional, default now) is when they got there, e.g. landing time.
+From then on, records without a `tz` are tagged with Tokyo and the agent's
+default view is Tokyo days. `GET /api/location` returns `{ current, tz,
+home_tz, history }`. `DELETE /api/location/:id` removes a wrong entry. Ask
+"Are you still in Tokyo?" if the owner mentions flying, or if their messages
+start to arrive at odd local hours.
+
+You can also pass `tz` (and `city`) on any single record instead, e.g. a meal
+logged after the fact from a place they've left.
+
+## A good daily routine for an agent
+
+1. **Morning:** `GET /api/goals` to know today's targets. Optionally read
+   yesterday's `GET /api/reports/week` → `days[]` to recap.
+2. **Each meal:** the owner sends a photo. `POST /api/meals` with the photo,
+   `eaten_at`, `meal_type` and any notes. Ask one short question for context
+   (hunger before 1-5, fullness after 1-5, where) and send those fields with
+   it. Then `POST /api/meals/:id/analyze` to get calories, macros and
+   nutrients, and tell the owner where they stand against the goals
+   ("85 g protein so far, 25 to go").
+3. **Skipped meal:** log it with `skipped=true` and no photo, so it doesn't
+   look like a logging gap.
+4. **Water:** `POST /api/water` whenever the owner mentions drinking.
+5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
+   alcohol) and `PUT /api/checkins/<today>`.
+6. **Sunday:** ask for the weekly reflection and
+   `PUT /api/reports/week/reflection`. Read the dietitian's feedback in
+   `GET /api/reports/week` → `review.dietitian_note` and help the owner act
+   on it.
+
+Health data (steps, sleep, weight, workouts) usually arrives from a phone
+automation; the agent only needs to read it.
+
+## Don't
+
+- Don't invent nutrition numbers. Use the AI analysis from `/analyze`, or
+  leave them out.
+- Don't delete data unless the owner asks for that specific item.
+- Don't send the dietitian's notes or the owner's data anywhere else.
+
+---
+
+<!-- /llms/meals.md -->
+
+# Meals
+
+A meal is a time, a type, optional notes and context, zero or more photos,
+and (after analysis) an AI nutrition estimate.
+
+## Log a meal: `POST /api/meals` (owner, multipart)
+
+Send `multipart/form-data`:
+
+| field | required | value |
+| --- | --- | --- |
+| `eaten_at` | yes | ISO timestamp with offset, e.g. `2026-12-05T12:30:00-08:00`. Stored as UTC |
+| `meal_type` | no | Free text up to 50 chars. The UI uses `Breakfast`, `Lunch`, `Dinner`, `Snack`, `Dessert`, `Drink`, `Other`. Default `Other` |
+| `user_notes` | no | What the owner said about it ("half portion, extra olive oil"). The AI analysis reads it |
+| `photos` | no | Image file; repeat the field for several photos. JPEG, PNG, WebP or HEIC |
+| `photo_taken_at` | no | One per photo, same order; ISO timestamp. Default: now |
+| `hunger_before` | no | 1 not hungry … 5 starving |
+| `fullness_after` | no | 1 still hungry … 5 overfull |
+| `location` | no | `home`, `work`, `restaurant`, `takeout`, `on_the_go`, `social`, `other` |
+| `mood` | no | Short free text, e.g. `stressed` |
+| `portion_pct` | no | Share of the served plate actually eaten, 0-100 |
+| `skipped` | no | `true` = the meal was intentionally skipped. Send no photo. It shows as "Skipped" instead of a logging gap |
+| `tz` | no | IANA zone where it was eaten, e.g. `Asia/Tokyo`. Default: the owner's location at `eaten_at` (see [Travel](/llms/getting-started.md#travel)) |
+| `city` | no | City name. Default: from the location, or derived from `tz` |
+
+```bash
+curl -X POST "$BASE/api/meals" -H "X-Access-Key: $KEY" \
+  -F eaten_at=2026-12-05T12:30:00-08:00 -F meal_type=Lunch \
+  -F user_notes="chicken salad, no dressing" \
+  -F hunger_before=4 -F location=work \
+  -F photos=@lunch.jpg
+```
+
+Returns `201` with the meal (shape below). Then analyze it.
+
+## AI analysis: `POST /api/meals/:id/analyze` (owner)
+
+No body. Reads the meal's photos and `user_notes` and stores an estimate.
+Takes 5-20 s. Returns the updated meal. Errors come back as `422` with a
+message; retrying once is fine. A meal without photos returns `400`.
+
+`ai_analysis` on the meal is a **JSON string**; parse it:
+
+```json
+{
+  "description": "Grilled chicken salad with mixed greens and chickpeas",
+  "items": ["grilled chicken", "mixed greens", "chickpeas", "cherry tomatoes"],
+  "plate": { "veggie": 45, "protein": 30, "grain": 0, "other": 25 },
+  "macros": { "carb": 30, "protein": 45, "fat": 25 },
+  "macros_grams": { "carb": 32, "protein": 48, "fat": 12 },
+  "calories_kcal": 428,
+  "fiber_g": 9, "sugar_g": 6, "sodium_mg": 620, "ultra_processed": false,
+  "dominant_macro": "protein",
+  "balance": "Well balanced, high protein, plenty of vegetables.",
+  "balance_score": 5,
+  "recommendations": ["Add a whole grain to stay full longer."]
+}
+```
+
+- `plate` and `macros` are percentages (each sums to about 100).
+  `plate.veggie` ≥ 25 counts as a "veg-rich" meal for the `veg_meals` goal.
+- `calories_kcal`, `macros_grams` and the nutrient fields can be missing on
+  older meals. Re-run `/analyze` to fill them.
+- These are estimates from a photo. Say so when you report them.
+
+## Meal shape
+
+```json
+{
+  "id": "uuid", "eaten_at": "2026-12-05T20:30:00.000Z", "meal_type": "Lunch",
+  "user_notes": "chicken salad, no dressing", "dietitian_notes": null,
+  "ai_analysis": "{…}", "ai_analyzed_at": "2026-12-05T20:31:02.000Z",
+  "hunger_before": 4, "fullness_after": null, "location": "work",
+  "mood": null, "portion_pct": null, "skipped": 0,
+  "tz": "America/Los_Angeles", "city": "Los Angeles",
+  "created_at": "…", "updated_at": "…",
+  "photos": [
+    { "id": "uuid", "meal_entry_id": "uuid", "photo_taken_at": "…",
+      "display_order": 0, "rotation": 0, "r2_key": "…" }
+  ]
+}
+```
+
+## Read
+
+- `GET /api/meals` → array of meals, newest first. Query (all optional):
+  - `from`, `to`: compared to the UTC `eaten_at` string, so send **full ISO
+    timestamps** (`to=2026-12-05T23:59:59Z`). A bare date in `to` cuts off
+    that whole day.
+  - `meal_type`: exact match.
+  - `q`: text search in notes and AI analysis.
+- `GET /api/meals/:id` → one meal.
+- `GET /api/photos/:id` → the image bytes (needs the key header too).
+
+For "what did I eat today and how am I doing", `GET /api/reports/week` is
+usually better: it already groups meals by local day with totals and goal
+status (see [Week review](/llms/week-review.md)).
+
+## Edit: `PATCH /api/meals/:id` (JSON)
+
+Owner: any of `eaten_at`, `meal_type`, `user_notes`, the context fields
+above (`skipped` as a boolean), `tz`, `city`, and `dietitian_notes`.
+Dietitian: only `dietitian_notes` (other fields → `403`).
+
+```http
+PATCH /api/meals/<id>
+{ "fullness_after": 3, "portion_pct": 75 }
+```
+
+Changing notes does not re-run the analysis; call `/analyze` again if the
+notes change what was eaten.
+
+## Photos
+
+- `POST /api/meals/:id/photos` (owner, multipart): add `photos` (+ optional
+  `photo_taken_at`) to an existing meal.
+- `PATCH /api/photos/:id` (owner): `{ "rotation": 90, "photo_taken_at": "…", "display_order": 1 }`.
+  Rotation snaps to 0/90/180/270.
+- `DELETE /api/photos/:id` (owner).
+
+## Delete: `DELETE /api/meals/:id` (owner)
+
+Deletes the meal and its photos. Permanent; only when the owner asks.
+
+## Comments (owner ↔ dietitian thread on a meal)
+
+- `GET /api/meals/:id/comments` → `[{ id, author_role, body, created_at }]`
+- `POST /api/meals/:id/comments` `{ "body": "text" }` → posts as the key's role.
+- `DELETE /api/comments/:id` — only the role that wrote it.
+
+The dietitian often asks questions here. Check for new dietitian comments and
+relay them to the owner.
+
+---
+
+<!-- /llms/water.md -->
+
+# Water
+
+## Log: `POST /api/water` (owner)
+
+```http
+POST /api/water
+{ "amount_ml": 250, "logged_at": "2026-12-05T10:15:00-08:00" }
+```
+
+`logged_at` is optional (default: now). `tz` and `city` are optional (default:
+the owner's location). Returns `201`:
+
+```json
+{ "id": "uuid", "logged_at": "2026-12-05T18:15:00.000Z", "amount_ml": 250,
+  "tz": "America/Los_Angeles", "city": "Los Angeles",
+  "date": "2026-12-05", "timezone": "America/Los_Angeles", "total_ml": 1750 }
+```
+
+`date` and `total_ml` are the day in the view zone (`timezone`: the owner's
+current zone unless you send `tz`/`X-Timezone`) and its running total, so
+you can answer "1.75 L so far, 250 ml to your 2 L goal" straight away.
+Typical sizes: glass 250 ml, bottle 500 ml.
+
+## Read
+
+- `GET /api/water/day?date=YYYY-MM-DD` → `{ date, timezone, total_ml }`.
+- `GET /api/water?from=…&to=…` → `[{ id, logged_at, amount_ml, tz, city, created_at }]`,
+  newest first. `from`/`to` compare against the UTC `logged_at`: send full
+  ISO timestamps.
+- `GET /api/water/trend` → `[{ date, total_ml }]` for every day with water,
+  days in the view zone.
+- `DELETE /api/water/:id` (owner).
+
+The week review has per-day totals and the `water_ml` goal status:
+`GET /api/reports/week` → `days[].water_ml`, `days[].goals.water_ml`.
+
+---
+
+<!-- /llms/goals-checkins.md -->
+
+# Goals and daily check-ins
+
+## Goals
+
+The dietitian sets the targets in the web UI. The agent's job is to coach
+toward them during the day.
+
+`GET /api/goals` → `{ "goals": [ … ] }`, one entry per goal:
+
+```json
+{
+  "key": "protein_g", "label": "Protein", "short": "Protein", "unit": "g",
+  "period": "day", "direction": "min", "format": "number",
+  "target": 110, "enabled": true,
+  "description": "Daily protein from analyzed meals.",
+  "min": 20, "max": 400, "default_target": 110, "default_enabled": true,
+  "updated_at": "2026-12-01T17:02:11.000Z", "updated_by": "dietitian"
+}
+```
+
+- `direction`: `min` = reach at least `target`; `max` = stay at or under it.
+- `period`: `day` goals are checked each local day; `week` goals over Mon-Sun.
+- `format: "time"`: `target` is minutes after local midnight (1200 = 20:00).
+- Ignore goals with `enabled: false`.
+
+| key | meaning | default |
+| --- | --- | --- |
+| `protein_g` | daily protein ≥ target (from meal analysis) | 110 g |
+| `kcal_max` | daily calories ≤ target | off (2000) |
+| `fiber_g` | daily fiber ≥ target | 25 g |
+| `veg_meals` | meals per day with ≥ 25 % vegetables on the plate | 2 |
+| `last_meal_by` | last meal of the day before this time | 20:00 |
+| `water_ml` | water per day | 2000 ml |
+| `steps` | steps per day (health data) | 8000 |
+| `sleep_h` | hours of sleep (health data) | 7 h |
+| `meals_logged` | meals logged per day (skipped meals count) | 3 |
+| `workouts_week` | workouts per week | 3 |
+| `alcohol_week` | drinks per week ≤ target (from check-ins) | off (4) |
+
+Where the owner stands **today** against every goal:
+`GET /api/reports/week` → the entry in `days[]` with `is_today: true` →
+`goals.<key>.value` (`met` stays `null` until the day is over).
+
+Changing goals: `PUT /api/goals` (owner or dietitian). Only do this when the
+owner explicitly asks; the targets normally belong to the dietitian.
+
+```http
+PUT /api/goals
+{ "goals": [ { "key": "protein_g", "target": 120 },
+             { "key": "last_meal_by", "target": "20:30" },
+             { "key": "kcal_max", "enabled": true, "target": 2100 } ] }
+```
+
+Returns the full goal list.
+
+## Daily check-in
+
+One record per local day. The dietitian sees these next to the food diary,
+and they feed the "How the week felt" panel and attention flags.
+
+`PUT /api/checkins/YYYY-MM-DD` (owner). Only the fields you send change;
+send `null` to clear one.
+
+```json
+{
+  "energy": 4, "mood": 4, "stress": 2, "hunger": 3, "cravings": 2,
+  "digestion": 4, "sleep_quality": 4,
+  "alcohol_drinks": 1, "caffeine_mg": 190,
+  "supplements": ["vitamin d", "creatine"],
+  "symptoms": ["bloating"],
+  "note": "Long day, snacked at the office."
+}
+```
+
+| field | values |
+| --- | --- |
+| `energy`, `mood`, `digestion`, `sleep_quality` | 1 very poor … 5 great |
+| `stress`, `hunger`, `cravings` | 1 none … 5 very high |
+| `alcohol_drinks` | standard drinks that day |
+| `caffeine_mg` | ~95 per coffee, ~60 per espresso, ~45 per black tea |
+| `supplements`, `symptoms` | arrays of short strings |
+| `note` | free text |
+| `tz`, `city` | where the owner is that day; default: their current location |
+
+- `GET /api/checkins?from=YYYY-MM-DD&to=YYYY-MM-DD` → array of check-ins
+  (default: last 30 days).
+- `DELETE /api/checkins/YYYY-MM-DD` (owner).
+
+Ask 3-4 of these in the evening, in one friendly message, rather than all of
+them.
+
+---
+
+<!-- /llms/health.md -->
+
+# Health data
+
+Daily phone health data (Apple Health, Health Connect, a watch): steps,
+energy, sleep, heart rate, weight, waist and workouts. It feeds the `steps`,
+`sleep_h` and `workouts_week` goals and the dietitian's week review.
+
+Usually a phone automation sends it with the write-only **health ingest key**,
+which can call nothing else. The owner key can also send it, so an agent can
+log a weight or a workout the owner tells it about.
+
+## Send data: `POST /api/health/ingest`
+
+Idempotent: one value per `(metric, date, source)` and one workout per
+`(start, source)`. Re-sending a day overwrites it, so a daily automation can
+simply resend "today" and "yesterday" every run.
+
+```json
+{
+  "source": "iphone",
+  "metrics": [
+    { "metric": "steps",               "date": "2026-12-05", "value": 8421 },
+    { "metric": "active_energy_kcal",  "date": "2026-12-05", "value": 512 },
+    { "metric": "resting_energy_kcal", "date": "2026-12-05", "value": 1710 },
+    { "metric": "sleep_hours",         "date": "2026-12-05", "value": 7.2 },
+    { "metric": "weight_kg",           "date": "2026-12-05", "value": 181.4, "unit": "lb" }
+  ],
+  "workouts": [
+    { "start": "2026-12-05T18:30:00-08:00", "end": "2026-12-05T19:15:00-08:00",
+      "type": "Strength training", "energy_kcal": 310, "avg_hr_bpm": 128 }
+  ]
+}
+```
+
+Response: `{ "ok": true, "metrics_upserted": 5, "workouts_upserted": 1, "errors": [] }`.
+Invalid records are skipped and listed in `errors` (with their index); valid
+ones in the same request are still saved. Max 5000 records per request.
+
+- `date` — `YYYY-MM-DD`, or a timestamp such as `2026-12-05 07:00:00 -0800`
+  (Health Auto Export format; the local date part is used).
+- `value` — the day's total for sum metrics (steps, energy, distance,
+  exercise), or the day's value/average for the others.
+- `unit` — optional; converted to the canonical unit when it's a known
+  alternative (kJ→kcal, lb→kg, mi→km, min→h, mmol/L→mg/dL…).
+- `source` — optional per record; defaults to the top-level `source` or `api`.
+  When phone and watch both report steps for a day, the larger value is shown.
+
+### Metrics
+
+`GET /api/health/metrics` returns this list with all accepted aliases.
+
+| metric | unit | common aliases |
+| --- | --- | --- |
+| `steps` | count | `step_count` |
+| `active_energy_kcal` | kcal | `active_energy` |
+| `resting_energy_kcal` | kcal | `basal_energy_burned`, `resting_energy` |
+| `exercise_minutes` | min | `apple_exercise_time` |
+| `distance_km` | km | `walking_running_distance` |
+| `sleep_hours` | h | `sleep_analysis`, `sleep` |
+| `resting_hr_bpm` | bpm | `resting_heart_rate` |
+| `hrv_ms` | ms | `heart_rate_variability` |
+| `weight_kg` | kg | `weight_body_mass`, `weight` |
+| `body_fat_percent` | % | `body_fat_percentage` |
+| `waist_cm` | cm | `waist`, `waist_circumference` (in → cm) |
+| `hip_cm` | cm | `hip`, `hip_circumference` |
+| `blood_glucose_mg_dl` | mg/dL | `blood_glucose` |
+
+### Reading it back
+
+- `GET /api/health/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` → one object per local day,
+  e.g. `{ "date": "2026-12-05", "steps": 8421, "sleep_hours": 7.2, … }`
+  (only the metrics that have data)
+- `GET /api/health/workouts?from=…&to=…`
+- `DELETE /api/health/metrics?metric=steps&date=YYYY-MM-DD[&source=…]` (owner)
+
+---
+
+<!-- /llms/week-review.md -->
+
+# Week review and trends
+
+The dietitian's main screen, as JSON. It is also the best single call for an
+agent that wants "how is today / this week going": meals grouped by local day,
+totals, goal status, health data, check-ins and flags in one response.
+
+## `GET /api/reports/week?start=YYYY-MM-DD`
+
+`start` is any day in the wanted week (default: this week). Weeks run
+Monday-Sunday in the view zone: `tz=` or `X-Timezone`, else where the owner
+is now (see [time rules](/llms/getting-started.md#conventions)).
+
+Top level:
+
+| field | what it is |
+| --- | --- |
+| `week_start`, `week_end`, `timezone` | the week and zone used |
+| `days[]` | 7 days, Monday first (below) |
+| `goals[]` | each enabled goal for the week: `target`, `met` / `evaluated` days, the week's average `value`, `in_progress` (weekly goals not settled yet), and last week's `prev` |
+| `attention[]` | rule-based flags for the dietitian (below) |
+| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,pct}` and more |
+| `previous` | last week's `summary` and `body`, for comparisons |
+| `top_items` | most eaten foods `[{ name, count }]` |
+| `body` | weight change over the week (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
+| `review` | `dietitian_note` (the dietitian's weekly feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
+
+Each `days[]` entry:
+
+- `date`, `is_today`, `is_future`
+- `cities`: where meals and the check-in were logged that day (travel)
+- `meals[]`: `id`, `eaten_at` (UTC), `time` (HH:MM in the view zone), `tz`,
+  `city`, `local_time` (HH:MM where eaten), `meal_type`, `skipped`, `late`
+  (judged on `local_time`),
+  `kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`, `sodium_mg`,
+  `ultra_processed`, `veg_rich`, `description`, `items`, notes, context fields,
+  `comment_count`. Nutrition is `null` until the meal is analyzed
+  (`analyzed: false`).
+- `totals` (`kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`,
+  `sodium_mg`), `water_ml`, `veg_meals`, `first_meal` and `last_meal` (clock
+  where eaten), `eating_window_h`, `late_meals`
+- `health` (steps, sleep, energy… for that day), `workouts[]`, `checkin`
+- `goals`: `{ "<goal key>": { "value": 96, "met": false } }`. `met` is
+  `null` for today (still in progress) and for days without data.
+
+`attention[]` items:
+
+```json
+{ "severity": "medium", "category": "nutrition",
+  "title": "Protein under 110 g on 3 of 5 days",
+  "detail": "Tue 93 g, Wed 50 g, Fri 107 g",
+  "dates": ["2026-12-01", "2026-12-02", "2026-12-04"], "meal_ids": [] }
+```
+
+`severity`: `high`, `medium`, `info`. `category`: `logging`, `timing`,
+`nutrition`, `hydration`, `activity`, `sleep`, `wellbeing`, `body`.
+These are what the dietitian will ask about. An agent can bring them up
+gently before the dietitian does.
+
+## Owner's weekly reflection: `PUT /api/reports/week/reflection` (owner)
+
+Shown to the dietitian next to the week. Ask on Sunday evening.
+
+```json
+{ "start": "2026-11-30",
+  "wins": "Hit protein most days, cooked at home 5 nights",
+  "struggles": "Late dinners on work days",
+  "adherence_self": 4,
+  "focus_next": "Dinner before 20:00 on weekdays" }
+```
+
+`adherence_self` is 1-5. All text fields are optional; send `null` to clear.
+
+## Dietitian
+
+- `PUT /api/reports/week/note` `{ "start": "YYYY-MM-DD", "note": "…" }`
+  (dietitian only): the weekly feedback that shows up in
+  `review.dietitian_note`.
+- `POST /api/reports/week/summary` `{ "start": "YYYY-MM-DD" }`:
+  (re)generates `review.ai_summary`. Takes up to ~30 s.
+
+## Trends: `GET /api/reports/trends?weeks=8`
+
+Weekly aggregates for the last `weeks` weeks (2-26, default 8), ending with
+this week (or the week containing `end=YYYY-MM-DD`). Returns
+`{ goals, weeks: [ … ] }`; each week has its goal score, average intake,
+protein, fiber, veg meals, late meals, steps, sleep, weight and check-in
+averages. The current week is partial.
+
+## Older endpoints
+
+- `GET /api/reports/weekly?start=…`: the original simple weekly report (meal
+  counts by type, active days, average balance score). Prefer `/week`.
+
+---
+
+<!-- /llms/inbody.md -->
+
+# Body composition (InBody)
+
+InBody scans give weight, skeletal muscle mass, body fat and segmental lean
+mass. The dietitian compares them over time.
+
+## Read
+
+- `GET /api/inbody` → all results, newest first.
+- `GET /api/inbody/:id` → one result.
+- `GET /api/inbody/:id/scan` → the uploaded scan image, if any.
+
+Result fields (kg unless noted): `measured_at`, `weight_kg`,
+`skeletal_muscle_mass_kg`, `body_fat_mass_kg`, `body_fat_percent` (%),
+`visceral_fat_level`, `inbody_score`, `bmi`, `intracellular_water_kg`,
+`extracellular_water_kg`, `dry_lean_mass_kg`, `ecw_tbw` (ratio),
+`segmental_lean_right_arm_kg`, `segmental_lean_left_arm_kg`,
+`segmental_lean_trunk_kg`, `segmental_lean_right_leg_kg`,
+`segmental_lean_left_leg_kg`, `notes`, `tz`, `city`.
+`measured_at` is UTC.
+
+## Add a result (owner)
+
+From a photo of the printout, two steps:
+
+1. `POST /api/inbody/extract` (multipart, field `scan` = the image) →
+   the extracted metrics. Show them to the owner to confirm; OCR can misread.
+   `GET /api/inbody/extract/models` lists the available extraction models
+   (`?model=` picks one).
+2. `POST /api/inbody` (multipart) with `measured_at` (ISO with offset),
+   optional `tz`/`city`, the metric fields,
+   optional `notes`, and optional `scan` (the image, kept for reference).
+
+Or as JSON when you already have the numbers:
+
+```http
+POST /api/inbody
+{ "measured_at": "2026-12-01T08:00:00-08:00", "weight_kg": 83.6,
+  "skeletal_muscle_mass_kg": 35.0, "body_fat_percent": 25.4 }
+```
+
+- `PATCH /api/inbody/:id` (owner): correct fields.
+- `DELETE /api/inbody/:id` (owner).
+
+For a quick weight from a home scale, use
+[health data](/llms/health.md) (`weight_kg`) instead.
+
+---
+
+<!-- /llms/export.md -->
+
+# Export and misc
+
+## Export
+
+- `GET /api/export` → everything as one JSON document (meals with analysis,
+  photos metadata, InBody, water, comments, and so on). Use for backups or
+  long-range analysis.
+- `GET /api/export?format=csv&table=meals` → one table as CSV. `table`:
+  `meals`, `photos`, `inbody`, `water`, `comments`.
+
+## Travel history
+
+`GET /api/location` → `{ current, tz, home_tz, history }`; see
+[Getting started → Travel](/llms/getting-started.md#travel).
+
+## Who am I
+
+`GET /api/meals/whoami` → `{ "role": "owner" | "dietitian" }`.
+
+## Analytics
+
+- `GET /api/analytics?period=week|month|all` → meal counts, balance and macro
+  averages over the period, days in the view zone. `GET /api/analytics/sync`
+  returns all three periods at once. Older and simpler than the
+  [week review](/llms/week-review.md); prefer that.
+
+## Push notifications (web app only)
+
+`/api/push/public-key`, `/api/push/subscribe`, `/api/push/unsubscribe` are used
+by the installed web app for meal reminders. Agents don't need them.

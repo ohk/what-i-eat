@@ -9,6 +9,7 @@ export function MainLayout() {
 
   return (
     <>
+      <div className="ambient" aria-hidden />
       <Outlet />
       <WhatsNew />
       {!hideNav && <AppNav />}
