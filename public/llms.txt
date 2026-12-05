@@ -9,12 +9,13 @@ All timestamps are UTC (ISO 8601). Each record also stores the time zone and cit
 ## Docs
 
 - [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
-- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis, edits, photos, comments
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
 - [Water](/llms/water.md): log and read water intake
 - [Goals and check-ins](/llms/goals-checkins.md): the dietitian's targets to coach toward, and the daily wellbeing check-in
 - [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
 - [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
 - [Body composition (InBody)](/llms/inbody.md): InBody scans and the AI scan extraction
+- [Visits and inbox](/llms/visits.md): the dietitian's visit log (weigh-in, scan, notes) and the unread inbox of comments, notes, corrections and goal changes
 
 ## Optional
 

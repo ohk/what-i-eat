@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
-import { GOAL_BY_KEY, loadGoals, parseGoalTarget, type GoalKey } from "../lib/goals";
+import { notifyRole, otherRole } from "../lib/reminders";
+import { formatGoalValue, GOAL_BY_KEY, loadGoals, parseGoalTarget, type GoalKey } from "../lib/goals";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -19,13 +20,53 @@ goals.use("*", async (c, next) => {
 goals.get("/", async (c) => c.json({ goals: await loadGoals(c.env.DB) }));
 
 /**
- * PUT /api/goals { goals: [{ key, target?, enabled? }] }
+ * GET /api/goals/history?key=&limit= — every goal change, newest first:
+ * old → new target/enabled, who, when and why.
+ */
+goals.get("/history", async (c) => {
+  const key = c.req.query("key");
+  const limit = Math.min(500, Math.max(1, Number(c.req.query("limit")) || 100));
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM goal_changes ${key ? "WHERE goal_key = ?" : ""} ORDER BY changed_at DESC LIMIT ?`,
+  )
+    .bind(...(key ? [key, limit] : [limit]))
+    .all<{
+      id: string;
+      goal_key: string;
+      old_target: number | null;
+      new_target: number;
+      old_enabled: number | null;
+      new_enabled: number;
+      reason: string | null;
+      changed_by: string;
+      changed_at: string;
+    }>();
+  return c.json({
+    changes: (results ?? []).map((r) => {
+      const def = GOAL_BY_KEY.get(r.goal_key as GoalKey);
+      return {
+        ...r,
+        old_enabled: r.old_enabled == null ? null : r.old_enabled === 1,
+        new_enabled: r.new_enabled === 1,
+        label: def?.label ?? r.goal_key,
+        old_display: def && r.old_target != null ? formatGoalValue(def, r.old_target) : null,
+        new_display: def ? formatGoalValue(def, r.new_target) : String(r.new_target),
+      };
+    }),
+  });
+});
+
+/**
+ * PUT /api/goals { goals: [{ key, target?, enabled?, reason? }], reason? }
  * Dietitian or owner. `target` for time goals accepts "20:00" or minutes.
+ * Each actual change is logged (GET /api/goals/history) with the reason.
  */
 goals.put("/", async (c) => {
   const body = (await c.req.json().catch(() => null)) as {
-    goals?: Array<{ key?: string; target?: unknown; enabled?: unknown }>;
+    goals?: Array<{ key?: string; target?: unknown; enabled?: unknown; reason?: unknown }>;
+    reason?: unknown;
   } | null;
+  const cleanReason = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : null);
   if (!body || !Array.isArray(body.goals) || !body.goals.length) {
     return c.json({ error: "Provide goals: [{ key, target?, enabled? }]" }, 400);
   }
@@ -49,6 +90,24 @@ goals.put("/", async (c) => {
       target = parsed;
     }
     const enabled = item.enabled === undefined ? existing.enabled : Boolean(item.enabled);
+    if (target !== existing.target || enabled !== existing.enabled) {
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO goal_changes (id, goal_key, old_target, new_target, old_enabled, new_enabled, reason, changed_by, changed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          crypto.randomUUID(),
+          def.key,
+          existing.target,
+          target,
+          existing.enabled ? 1 : 0,
+          enabled ? 1 : 0,
+          cleanReason(item.reason) ?? cleanReason(body.reason),
+          role,
+          now,
+        ),
+      );
+    }
     stmts.push(
       c.env.DB.prepare(
         `INSERT INTO goals (key, target, enabled, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
@@ -58,6 +117,17 @@ goals.put("/", async (c) => {
     );
   }
   await c.env.DB.batch(stmts);
+  const changed = stmts.length > body.goals.length;
+  const to = otherRole(role);
+  if (changed && to) {
+    c.executionCtx.waitUntil(
+      notifyRole(c.env, to, {
+        title: "Goals updated",
+        body: cleanReason(body.reason) ?? "Open the Goals tab to see what changed.",
+        url: "/review?tab=goals",
+      }),
+    );
+  }
   return c.json({ goals: await loadGoals(c.env.DB) });
 });
 

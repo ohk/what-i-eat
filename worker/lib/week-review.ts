@@ -35,7 +35,13 @@ export interface MealReview {
   skipped: boolean;
   user_notes: string | null;
   dietitian_notes: string | null;
+  /** Has numbers: an AI estimate or a manual correction. */
   analyzed: boolean;
+  /** Where kcal/macros come from. "dietitian"/"owner" = corrected by hand. */
+  nutrition_source: "ai" | "dietitian" | "owner" | null;
+  /** The AI's numbers when they were corrected (for audit), else null. */
+  ai_estimate: { kcal: number | null; protein_g: number | null; carb_g: number | null; fat_g: number | null; fiber_g: number | null } | null;
+  override_note: string | null;
   kcal: number | null;
   protein_g: number | null;
   carb_g: number | null;
@@ -166,7 +172,14 @@ export interface WeekSummary {
     locations: Record<string, number>;
     eating_out_meals: number;
   };
-  goal_score: { met: number; evaluated: number; pct: number | null };
+  /**
+   * pct = met / evaluated. `no_data` counts goal-days that could not be judged
+   * because the input is missing (no health sync, no analysis, nothing logged)
+   * — those are neither met nor missed.
+   */
+  goal_score: { met: number; evaluated: number; no_data: number; pct: number | null };
+  /** Meals with photos but no AI estimate or correction (analysis failed or pending). */
+  meals_unanalyzed: number;
 }
 
 export interface GoalWeek {
@@ -183,6 +196,8 @@ export interface GoalWeek {
   /** Day goals: mean over evaluated days. Week goals: the week total so far. */
   value: number | null;
   in_progress: boolean;
+  /** Complete days (day goals) or 0/1 (week goals) with no input to judge. */
+  no_data: number;
   prev: { met: number; evaluated: number; value: number | null } | null;
 }
 
@@ -324,6 +339,20 @@ function toMealReview(
   if ((kcal == null || kcal <= 0) && protein != null && carb != null && fat != null) {
     kcal = protein * 4 + carb * 4 + fat * 9;
   }
+  const ai = {
+    kcal: kcal != null && kcal > 0 ? round(kcal) : null,
+    protein_g: protein != null ? round(protein) : null,
+    carb_g: carb != null ? round(carb) : null,
+    fat_g: fat != null ? round(fat) : null,
+    fiber_g: num(a?.fiber_g),
+  };
+  const o = meal.nutrition_override;
+  const pick = (k: keyof typeof ai) => (o && o[k] != null ? (o[k] as number) : ai[k]);
+  const nutrition = { kcal: pick("kcal"), protein_g: pick("protein_g"), carb_g: pick("carb_g"), fat_g: pick("fat_g"), fiber_g: pick("fiber_g") };
+  if (o && o.kcal == null && nutrition.carb_g != null && nutrition.protein_g != null && nutrition.fat_g != null
+      && (o.carb_g != null || o.protein_g != null || o.fat_g != null)) {
+    nutrition.kcal = round(nutrition.carb_g * 4 + nutrition.protein_g * 4 + nutrition.fat_g * 9);
+  }
   const plate = a?.plate
     ? {
         veggie: num(a.plate.veggie) ?? 0,
@@ -352,12 +381,11 @@ function toMealReview(
     skipped,
     user_notes: meal.user_notes,
     dietitian_notes: meal.dietitian_notes,
-    analyzed: a != null,
-    kcal: kcal != null && kcal > 0 ? round(kcal) : null,
-    protein_g: protein != null ? round(protein) : null,
-    carb_g: carb != null ? round(carb) : null,
-    fat_g: fat != null ? round(fat) : null,
-    fiber_g: num(a?.fiber_g),
+    analyzed: a != null || o != null,
+    nutrition_source: o ? o.by : a ? "ai" : null,
+    ai_estimate: o && a ? ai : null,
+    override_note: o?.note ?? null,
+    ...nutrition,
     sugar_g: num(a?.sugar_g),
     sodium_mg: num(a?.sodium_mg),
     ultra_processed: typeof a?.ultra_processed === "boolean" ? a.ultra_processed : null,
@@ -446,19 +474,20 @@ function weekGoalValue(key: GoalKey, days: DayReview[]): number | null {
 function goalStats(
   goal: Goal,
   days: DayReview[],
-): { met: number; evaluated: number; value: number | null; in_progress: boolean } {
+): { met: number; evaluated: number; no_data: number; value: number | null; in_progress: boolean } {
   // Weekly goals cover the 7-day block; a trailing "today" isn't part of it.
   const block = days.slice(0, 7);
   const weekDone = block.every((d) => !d.is_future && !d.is_today);
   if (goal.period === "week") {
     const value = weekGoalValue(goal.key, block);
-    if (value == null) return { met: 0, evaluated: 0, value: null, in_progress: !weekDone };
+    if (value == null) return { met: 0, evaluated: 0, no_data: weekDone ? 1 : 0, value: null, in_progress: !weekDone };
     const met = isMet(goal, value, goal.target);
     // An unfinished week only counts once the outcome is settled.
     const settled = weekDone || (goal.direction === "min" ? met : !met);
     return {
       met: settled && met ? 1 : 0,
       evaluated: settled ? 1 : 0,
+      no_data: 0,
       value: round(value, 1),
       in_progress: !settled,
     };
@@ -466,9 +495,11 @@ function goalStats(
   const judged = days
     .map((d) => d.goals[goal.key])
     .filter((s): s is GoalDayStatus => s != null && s.met != null);
+  const noData = days.filter((d) => !d.is_future && !d.is_today && d.goals[goal.key]?.value == null).length;
   return {
     met: judged.filter((s) => s.met).length,
     evaluated: judged.length,
+    no_data: noData,
     value: mean(judged.map((s) => s.value).filter(nonNull), 1),
     in_progress: !weekDone,
   };
@@ -735,10 +766,10 @@ async function computeWeek(
   const goalTotals = goals
     .filter((g) => g.enabled)
     .map((g) => goalStats(g, days))
-    .reduce((acc, s) => ({ met: acc.met + s.met, evaluated: acc.evaluated + s.evaluated }), {
-      met: 0,
-      evaluated: 0,
-    });
+    .reduce(
+      (acc, s) => ({ met: acc.met + s.met, evaluated: acc.evaluated + s.evaluated, no_data: acc.no_data + s.no_data }),
+      { met: 0, evaluated: 0, no_data: 0 },
+    );
 
   const summary: WeekSummary = {
     days_elapsed: pastDays.length,
@@ -746,6 +777,7 @@ async function computeWeek(
     days_logged: days.filter((d) => d.meals.length > 0).length,
     meals_total: meals.length,
     meals_analyzed: days.reduce((s, d) => s + d.analyzed_meals, 0),
+    meals_unanalyzed: days.reduce((n, d) => n + d.meals.filter((m) => !m.skipped && !m.analyzed && m.photos.length > 0).length, 0),
     skipped_meals: days.reduce((s, d) => s + d.skipped_meals, 0),
     avg_kcal: mean(avgDays.map((d) => d.totals.kcal)),
     avg_protein_g: mean(avgDays.map((d) => d.totals.protein_g)),
@@ -870,6 +902,7 @@ export async function buildWeekReview(
         evaluated: cur.evaluated,
         value: cur.value,
         in_progress: cur.in_progress,
+        no_data: cur.no_data,
         prev:
           prev.summary.meals_total > 0 || before.evaluated > 0
             ? { met: before.met, evaluated: before.evaluated, value: before.value }
@@ -943,13 +976,32 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     });
   }
   const unanalyzed = review.days.flatMap((d) => d.meals.filter((m) => !m.skipped && !m.analyzed));
-  if (unanalyzed.length) {
+  const eatenCount = review.days.reduce((n, d) => n + d.meals.filter((m) => !m.skipped).length, 0);
+  if (unanalyzed.length && unanalyzed.length === eatenCount) {
+    push({
+      severity: "high",
+      category: "logging",
+      title: `${eatenCount} meal${eatenCount === 1 ? "" : "s"} logged, none analyzed — nutrition averages unavailable`,
+      detail:
+        "Calories, macros, fiber and veg goals can't be judged. Check GET /api/meals/analysis-status; failed analyses retry automatically every few hours.",
+      meal_ids: unanalyzed.map((m) => m.id),
+    });
+  } else if (unanalyzed.length) {
+    push({
+      severity: unanalyzed.length / Math.max(1, eatenCount) >= 0.3 ? "medium" : "info",
+      category: "logging",
+      title: `${unanalyzed.length} of ${eatenCount} meals have no nutrition estimate`,
+      detail: "Calories and macros for those days are undercounted.",
+      meal_ids: unanalyzed.map((m) => m.id),
+    });
+  }
+  const noData = review.goals.filter((g) => g.no_data > 0 && g.period === "day");
+  if (noData.length && review.summary.goal_score.no_data > review.summary.goal_score.evaluated / 2) {
     push({
       severity: "info",
       category: "logging",
-      title: `${unanalyzed.length} meal${unanalyzed.length === 1 ? " has" : "s have"} no nutrition estimate`,
-      detail: "Calories and macros for those days are undercounted.",
-      meal_ids: unanalyzed.map((m) => m.id),
+      title: `${review.summary.goal_score.no_data} goal-days have no data`,
+      detail: `Not judged (neither met nor missed): ${noData.map((g) => `${g.short} ${g.no_data}d`).join(", ")}. Sync health data, water and check-ins to score them.`,
     });
   }
 
@@ -1044,7 +1096,6 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
 
   // Food quality
   const up = review.summary.ultra_processed_meals;
-  const eatenCount = review.days.reduce((s, d) => s + d.meals.filter((m) => !m.skipped).length, 0);
   if (up >= 3 || (eatenCount && up / eatenCount >= 0.25 && up >= 2)) {
     const meals = review.days.flatMap((d) => d.meals.filter((m) => m.ultra_processed));
     push({

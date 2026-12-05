@@ -56,13 +56,13 @@ push.post("/subscribe", async (c) => {
 
   if (existing) {
     await c.env.DB.prepare(
-      "UPDATE push_subscriptions SET p256dh = ?, auth = ?, reminder_times = ?, updated_at = ? WHERE endpoint = ?",
+      "UPDATE push_subscriptions SET p256dh = ?, auth = ?, reminder_times = ?, role = ?, updated_at = ? WHERE endpoint = ?",
     )
-      .bind(p256dh, auth, JSON.stringify(reminderTimes), now, endpoint)
+      .bind(p256dh, auth, JSON.stringify(reminderTimes), c.get("role"), now, endpoint)
       .run();
   } else {
     await c.env.DB.prepare(
-      "INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, reminder_times, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, reminder_times, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
       .bind(
         crypto.randomUUID(),
@@ -70,6 +70,7 @@ push.post("/subscribe", async (c) => {
         p256dh,
         auth,
         JSON.stringify(reminderTimes),
+        c.get("role"),
         now,
         now,
       )

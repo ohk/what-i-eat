@@ -26,6 +26,7 @@ import {
 import { EnergyChart } from "@/components/review/ReviewCharts";
 import { GoalScore, GoalScorecard } from "@/components/review/Scorecard";
 import { TrendsView } from "@/components/review/TrendsView";
+import { VisitsCard } from "@/components/review/Visits";
 import {
   GlassActionButton,
   GlassButton,
@@ -42,6 +43,7 @@ import {
   generateWeekSummary,
   getRole,
   getWeekReview,
+  reanalyzeMeals,
   saveWeekNote,
   type AttentionItem,
   type WeekAiSummary,
@@ -49,6 +51,51 @@ import {
   type WeekReview,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+/** Shown when meals in the window have photos but no nutrition estimate. */
+function AnalysisBanner({ review, role, onDone }: { review: WeekReview; role: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const n = review.summary.meals_unanalyzed;
+  if (!n) return null;
+  async function retry() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await reanalyzeMeals({
+        from: `${review.week_start}T00:00:00Z`,
+        to: `${review.week_end}T23:59:59Z`,
+        limit: 10,
+      });
+      const failed = r.results.find((x) => !x.ok);
+      setResult(
+        `${r.analyzed} analyzed${r.failed ? `, ${r.failed} failed${failed?.error ? ` (${failed.error})` : ""}` : ""}${r.remaining ? `, ${r.remaining} left` : ""}.`,
+      );
+      if (r.analyzed) onDone();
+    } catch (e) {
+      setResult(e instanceof Error ? e.message : "Retry failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-950">
+      <p className="min-w-0 flex-1">
+        <b>
+          {n} meal{n === 1 ? "" : "s"} with photos {n === 1 ? "has" : "have"} no nutrition estimate
+        </b>{" "}
+        — calories, protein, fiber and veg goals are undercounted.{" "}
+        {role === "owner" ? "Failed analyses retry automatically every few hours." : "The client's analyses retry automatically; you can also correct numbers per meal."}
+        {result && <span className="block text-xs">{result}</span>}
+      </p>
+      {role === "owner" && (
+        <Button size="sm" className="rounded-full" disabled={busy} onClick={retry}>
+          {busy ? "Analyzing…" : "Retry now"}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -364,6 +411,18 @@ export function WeekReviewPage() {
 
   const refs = useMemo(() => (review ? mealRefs(review) : []), [review]);
 
+  // Deep link from the inbox / a notification: ?meal=<id> opens that meal.
+  const mealParam = params.get("meal");
+  useEffect(() => {
+    if (!mealParam || !refs.length) return;
+    const ref = refs.find((r) => r.meal.id === mealParam);
+    if (ref) {
+      setOpenMeal(ref);
+      setHighlight({ ids: new Set([ref.meal.id]), label: `${ref.meal.meal_type} on ${ref.date}` });
+    }
+    setQuery({ meal: null });
+  }, [mealParam, refs, setQuery]);
+
   if (!role) return null;
 
   function shiftWeek(days: number) {
@@ -477,6 +536,7 @@ export function WeekReviewPage() {
         </div>
       ) : review ? (
         <div className={cn("transition-opacity", loading && "opacity-50")}>
+          <AnalysisBanner review={review} role={role} onDone={() => setReloadKey((k) => k + 1)} />
           {tab === "overview" ? (
             <>
               <Verdict review={review} onGenerate={generate} />
@@ -508,9 +568,14 @@ export function WeekReviewPage() {
                 </InsetSection>
               </div>
 
-              <InsetSection label="How the days felt">
-                <WellbeingCard review={review} />
-              </InsetSection>
+              <div className="grid gap-x-5 lg:grid-cols-2">
+                <InsetSection label="How the days felt">
+                  <WellbeingCard review={review} />
+                </InsetSection>
+                <InsetSection label="Visits">
+                  <VisitsCard start={review.week_start} end={review.week_end} role={role} />
+                </InsetSection>
+              </div>
 
               <div className="grid gap-x-5 lg:grid-cols-2">
                 <InsetSection label="Client's reflection">
@@ -550,7 +615,7 @@ export function WeekReviewPage() {
             </>
           )}
           <p className="pb-2 pt-4 text-center text-xs text-muted-foreground">
-            Days follow {review.timezone}. Calories and nutrients are AI estimates from photos.
+            Days follow {review.timezone}. Calories and nutrients are AI estimates from photos unless corrected by hand.
           </p>
         </div>
       ) : null}
@@ -562,6 +627,7 @@ export function WeekReviewPage() {
         onNavigate={setOpenMeal}
         onClose={() => setOpenMeal(null)}
         onMealUpdated={updateMeal}
+        onNutritionChanged={() => setReloadKey((k) => k + 1)}
       />
     </AppShell>
   );

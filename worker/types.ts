@@ -25,6 +25,13 @@ export interface MealEntry {
   dietitian_notes: string | null;
   ai_analysis: string | null;
   ai_analyzed_at: string | null;
+  /** Last failed analysis: message + stable code (null after a success). */
+  ai_error: string | null;
+  ai_error_code: string | null;
+  ai_attempts: number;
+  ai_last_attempt_at: string | null;
+  /** Dietitian/owner correction of the AI numbers; totals prefer it. */
+  nutrition_override: NutritionOverride | null;
   hunger_before: number | null;
   fullness_after: number | null;
   location: string | null;
@@ -37,6 +44,17 @@ export interface MealEntry {
   city: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface NutritionOverride {
+  kcal?: number;
+  protein_g?: number;
+  carb_g?: number;
+  fat_g?: number;
+  fiber_g?: number;
+  note?: string | null;
+  by: "owner" | "dietitian";
+  at: string;
 }
 
 export interface MealPhoto {

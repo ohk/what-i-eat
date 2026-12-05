@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getGoals, saveGoals, type Goal, type GoalKey } from "@/lib/api";
+import { getGoalHistory, getGoals, getRole, saveGoals, type Goal, type GoalChange, type GoalKey } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { hhmm } from "./format";
 
@@ -34,6 +34,9 @@ export function GoalsEditor({ onSaved }: { onSaved: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<GoalChange[]>([]);
+  const me = getRole();
 
   function load(list: Goal[]) {
     setGoals(list);
@@ -42,6 +45,7 @@ export function GoalsEditor({ onSaved }: { onSaved: () => void }) {
 
   useEffect(() => {
     getGoals().then(load).catch((e) => setError(e.message));
+    getGoalHistory().then(setHistory).catch(() => {});
   }, []);
 
   const changes = useMemo(() => {
@@ -62,8 +66,10 @@ export function GoalsEditor({ onSaved }: { onSaved: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      load(await saveGoals(changes.map(({ key, enabled, target }) => ({ key, enabled, target }))));
+      load(await saveGoals(changes.map(({ key, enabled, target }) => ({ key, enabled, target })), reason));
+      setReason("");
       setSavedAt(Date.now());
+      getGoalHistory().then(setHistory).catch(() => {});
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save goals");
@@ -124,6 +130,15 @@ export function GoalsEditor({ onSaved }: { onSaved: () => void }) {
           );
         })}
       </div>
+      {changes.length > 0 && (
+        <Input
+          placeholder="Why the change? (shown to the client, e.g. “muscle dropped on the last two scans”)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="max-w-2xl"
+          aria-label="Reason for the change"
+        />
+      )}
       <div className="flex items-center gap-3">
         <Button className="rounded-full" disabled={!changes.length || invalid || saving} onClick={save}>
           {saving ? "Saving…" : changes.length ? `Save ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Saved"}
@@ -132,6 +147,34 @@ export function GoalsEditor({ onSaved }: { onSaved: () => void }) {
         {error && <p className="text-xs text-destructive">{error}</p>}
         {savedAt && !changes.length && <p className="text-xs text-muted-foreground">Goals updated.</p>}
       </div>
+
+      {history.length > 0 && (
+        <section>
+          <p className="section-label">Change history</p>
+          <ul className="inset-group">
+            {history.map((h) => (
+              <li key={h.id} className="border-t border-border/60 px-4 py-2.5 text-sm first:border-t-0">
+                <p>
+                  <span className="font-medium">{h.label}</span>{" "}
+                  {h.old_target !== h.new_target && (
+                    <span className="tabular-nums">
+                      {h.old_display ?? "—"} → <b>{h.new_display}</b>
+                    </span>
+                  )}
+                  {h.old_enabled !== h.new_enabled && (
+                    <span className="text-muted-foreground"> {h.new_enabled ? "· turned on" : "· turned off"}</span>
+                  )}
+                </p>
+                {h.reason && <p className="text-xs text-foreground/80">“{h.reason}”</p>}
+                <p className="text-[0.6875rem] text-muted-foreground">
+                  {h.changed_by === me ? "You" : h.changed_by === "dietitian" ? "Dietitian" : "Client"} ·{" "}
+                  {formatDistanceToNow(parseISO(h.changed_at), { addSuffix: true })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

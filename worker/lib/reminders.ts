@@ -94,3 +94,46 @@ export async function sendMealReminders(env: Env): Promise<void> {
     }),
   );
 }
+
+/**
+ * Push a notification to every device subscribed by `role` (e.g. tell the
+ * owner the dietitian commented). No-op without VAPID keys. Never throws.
+ */
+export async function notifyRole(
+  env: Env,
+  role: "owner" | "dietitian",
+  data: { title: string; body: string; url: string },
+): Promise<void> {
+  const vapid = vapidKeys(env);
+  if (!vapid) return;
+  try {
+    const { results } = await env.DB.prepare(
+      "SELECT id, endpoint, p256dh, auth, reminder_times FROM push_subscriptions WHERE role = ?",
+    )
+      .bind(role)
+      .all<SubscriptionRow>();
+    await Promise.all(
+      (results ?? []).map(async (sub) => {
+        try {
+          const payload = await buildPushPayload(
+            { data, options: { ttl: 86400, urgency: "normal" as const } },
+            { endpoint: sub.endpoint, expirationTime: null, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+            vapid,
+          );
+          const res = await fetch(sub.endpoint, { method: payload.method, headers: payload.headers, body: payload.body });
+          if (res.status === 404 || res.status === 410) {
+            await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
+          }
+        } catch {
+          // one bad endpoint shouldn't stop the others
+        }
+      }),
+    );
+  } catch {
+    // notifications are best-effort
+  }
+}
+
+export function otherRole(role: string): "owner" | "dietitian" | null {
+  return role === "owner" ? "dietitian" : role === "dietitian" ? "owner" : null;
+}

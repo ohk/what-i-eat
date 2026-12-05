@@ -18,7 +18,7 @@ Result fields (kg unless noted): `measured_at`, `weight_kg`,
 `segmental_lean_left_leg_kg`, `notes`, `tz`, `city`.
 `measured_at` is UTC.
 
-## Add a result (owner)
+## Add a result (owner or dietitian)
 
 From a photo of the printout, two steps:
 
@@ -38,7 +38,7 @@ POST /api/inbody
   "skeletal_muscle_mass_kg": 35.0, "body_fat_percent": 25.4 }
 ```
 
-- `PATCH /api/inbody/:id` (owner): correct fields.
+- `PATCH /api/inbody/:id` (owner or dietitian): correct fields.
 - `DELETE /api/inbody/:id` (owner).
 
 For a quick weight from a home scale, use

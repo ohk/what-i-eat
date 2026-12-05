@@ -1,4 +1,5 @@
 import { localDate } from "./tz";
+import { parseOverride } from "./db";
 import type {
   AnalyticsPeriod,
   AnalyticsSummary,
@@ -157,18 +158,24 @@ function buildMacroTrend(
 }
 
 function buildKcalTrend(
-  rows: { eaten_at: string; ai_analysis: string | null }[],
+  rows: { eaten_at: string; ai_analysis: string | null; nutrition_override?: string | null }[],
   tz: string,
 ): KcalTrendPoint[] {
   const byDay = new Map<string, { kcal: number; count: number }>();
 
   for (const meal of rows) {
-    if (!meal.ai_analysis) continue;
-    let parsed: { calories_kcal?: number };
-    try {
-      parsed = JSON.parse(meal.ai_analysis);
-    } catch {
-      continue;
+    // A dietitian/owner correction wins over the AI estimate.
+    const override = parseOverride(meal.nutrition_override);
+    let parsed: { calories_kcal?: number } = {};
+    if (override?.kcal != null) {
+      parsed = { calories_kcal: override.kcal };
+    } else {
+      if (!meal.ai_analysis) continue;
+      try {
+        parsed = JSON.parse(meal.ai_analysis);
+      } catch {
+        continue;
+      }
     }
     const kcal = Number(parsed.calories_kcal);
     if (!Number.isFinite(kcal) || kcal <= 0) continue;
@@ -193,7 +200,7 @@ async function mealAnalytics(
 ): Promise<MealAnalytics> {
   const { results: meals } = await db
     .prepare(
-      `SELECT id, meal_type, eaten_at, ai_analysis FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
+      `SELECT id, meal_type, eaten_at, ai_analysis, nutrition_override FROM meal_entries WHERE eaten_at >= ? AND eaten_at <= ?`,
     )
     .bind(start, end)
     .all<{
@@ -201,6 +208,7 @@ async function mealAnalytics(
       meal_type: string;
       eaten_at: string;
       ai_analysis: string | null;
+      nutrition_override: string | null;
     }>();
 
   const rows = meals ?? [];

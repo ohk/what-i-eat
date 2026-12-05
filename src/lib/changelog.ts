@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 22;
+const MINOR = 23;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,19 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.23",
+    date: "2026-12-05",
+    changes: [
+      "Failed meal analyses now retry automatically and show why they failed. The week review warns when meals have no nutrition estimate and offers a one-tap retry.",
+      "The dietitian (or you) can correct a meal's calories and macros. Totals and goals use the corrected numbers; the AI estimate stays visible.",
+      "New inbox (bell icon): comments, weekly notes, reflections, corrections, goal changes and visits from the other side, with push notifications.",
+      "Goal changes are logged with who, when and why, shown under Goals.",
+      "Dietitian visit log: weigh-in, InBody scan and notes in the week review. The weigh-in feeds weight trends.",
+      "Goal-days without data are shown as \"no data\" instead of looking like misses.",
+      "The app asks where you are when no location is set or your phone's time zone changed.",
+    ],
+  },
   {
     version: "0.22",
     date: "2026-12-05",

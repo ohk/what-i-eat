@@ -53,6 +53,18 @@ PUT /api/goals
 
 Returns the full goal list.
 
+### Goal history
+
+Every change through `PUT /api/goals` is logged. Send a reason with it:
+`{ "goals": [{ "key": "protein_g", "target": 130 }], "reason": "Muscle dropped on the last two scans" }`
+(a per-item `reason` also works).
+
+`GET /api/goals/history?key=&limit=` → `{ "changes": [{ "goal_key",
+"label", "old_target", "new_target", "old_display": "110 g",
+"new_display": "130 g", "old_enabled", "new_enabled", "reason",
+"changed_by", "changed_at" }] }`, newest first. When a target moved, tell the
+owner what changed and why rather than letting it look like a bug.
+
 ## Daily check-in
 
 One record per local day. The dietitian sees these next to the food diary,

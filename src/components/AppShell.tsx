@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { InboxButton } from "@/components/InboxButton";
+import { LocationPrompt } from "@/components/LocationPrompt";
 import { UnitToggle } from "@/components/UnitToggle";
 import { cn } from "@/lib/utils";
 
@@ -41,11 +43,13 @@ export function AppShell({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {showUnits && <UnitToggle />}
+            <InboxButton />
             {action}
           </div>
         </div>
       </header>
       <main className={cn("mx-auto max-w-2xl px-4 py-4 pb-nav", width)}>
+        <LocationPrompt />
         {children}
       </main>
       {fab}

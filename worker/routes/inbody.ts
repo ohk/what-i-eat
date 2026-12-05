@@ -82,7 +82,8 @@ inbody.get("/extract/models", async (c) => {
 });
 
 inbody.post("/extract", async (c) => {
-  if (c.get("role") !== "owner") {
+  // Owner, or the dietitian logging a scan at a visit.
+  if (c.get("role") !== "owner" && c.get("role") !== "dietitian") {
     return c.json({ error: "Forbidden" }, 403);
   }
 
@@ -147,7 +148,8 @@ inbody.get("/:id", async (c) => {
 });
 
 inbody.post("/", async (c) => {
-  if (c.get("role") !== "owner") {
+  // Owner, or the dietitian logging a scan at a visit.
+  if (c.get("role") !== "owner" && c.get("role") !== "dietitian") {
     return c.json({ error: "Forbidden" }, 403);
   }
 
@@ -245,7 +247,8 @@ inbody.post("/", async (c) => {
 });
 
 inbody.patch("/:id", async (c) => {
-  if (c.get("role") !== "owner") {
+  // Owner, or the dietitian logging a scan at a visit.
+  if (c.get("role") !== "owner" && c.get("role") !== "dietitian") {
     return c.json({ error: "Forbidden" }, 403);
   }
 

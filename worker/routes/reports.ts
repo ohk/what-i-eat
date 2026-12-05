@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { notifyRole } from "../lib/reminders";
 import type { Env, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
 import { getLatestInBodyBefore } from "../lib/inbody-db";
@@ -238,6 +239,11 @@ reports.put("/week/note", async (c) => {
   )
     .bind(weekStart, note, now)
     .run();
+  if (note) {
+    c.executionCtx.waitUntil(
+      notifyRole(c.env, "owner", { title: "New note from your dietitian", body: note.slice(0, 160), url: "/review" }),
+    );
+  }
   return c.json({ week_start: weekStart, dietitian_note: note, dietitian_note_updated_at: now });
 });
 
@@ -314,6 +320,13 @@ reports.put("/week/reflection", async (c) => {
   )
     .bind(weekStart, JSON.stringify(reflection), now)
     .run();
+  c.executionCtx.waitUntil(
+    notifyRole(c.env, "dietitian", {
+      title: "Client posted their weekly reflection",
+      body: [reflection.wins, reflection.struggles, reflection.focus_next].filter(Boolean).join(" · ").slice(0, 160) || "Open the week review",
+      url: "/review",
+    }),
+  );
   return c.json({ week_start: weekStart, client_reflection: reflection, client_reflection_at: now });
 });
 

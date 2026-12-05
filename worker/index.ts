@@ -14,6 +14,9 @@ import goals from "./routes/goals";
 import checkins from "./routes/checkins";
 import location from "./routes/location";
 import { sendMealReminders } from "./lib/reminders";
+import { retryPendingAnalyses } from "./lib/analysis-queue";
+import inbox from "./routes/inbox";
+import visits from "./routes/visits";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -30,6 +33,8 @@ app.route("/api/health", health);
 app.route("/api/goals", goals);
 app.route("/api/checkins", checkins);
 app.route("/api/location", location);
+app.route("/api/inbox", inbox);
+app.route("/api/visits", visits);
 
 export default {
   fetch: app.fetch,
@@ -39,5 +44,7 @@ export default {
     ctx: ExecutionContext,
   ): Promise<void> {
     ctx.waitUntil(sendMealReminders(env));
+    // Failed or never-run meal analyses are retried with backoff.
+    ctx.waitUntil(retryPendingAnalyses(env));
   },
 };

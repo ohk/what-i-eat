@@ -195,7 +195,8 @@ export function InBodyFormPage() {
   };
 
   useEffect(() => {
-    if (role !== "owner") {
+    // Owner, or the dietitian entering a scan at a visit.
+    if (!role) {
       navigate("/inbody");
       return;
     }
@@ -809,7 +810,7 @@ export function InBodyFormPage() {
         </Button>
       </form>
 
-      {isEdit && (
+      {isEdit && role === "owner" && (
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button

@@ -21,9 +21,9 @@ Top level:
 | --- | --- |
 | `week_start`, `week_end`, `timezone` | first and last day of the window, and the zone used |
 | `days[]` | 7 or 8 days, oldest first (below) |
-| `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
+| `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, `no_data` (complete days with no input to judge), average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
 | `attention[]` | rule-based flags for the dietitian (below) |
-| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,pct}` and more |
+| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed` and more |
 | `previous` | the previous 7 days' `summary` and `body`, for comparisons |
 | `top_items` | most eaten foods `[{ name, count }]` |
 | `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
@@ -39,7 +39,9 @@ Each `days[]` entry:
   `kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`, `sodium_mg`,
   `ultra_processed`, `veg_rich`, `description`, `items`, notes, context fields,
   `comment_count`. Nutrition is `null` until the meal is analyzed
-  (`analyzed: false`).
+  (`analyzed: false`). `nutrition_source` is `ai`, `dietitian` or `owner`
+  (hand-corrected); corrected meals also carry `ai_estimate` (the AI's
+  numbers) and `override_note`.
 - `totals` (`kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`,
   `sodium_mg`), `water_ml`, `veg_meals`, `first_meal` and `last_meal` (clock
   where eaten), `eating_window_h`, `late_meals`
@@ -55,6 +57,12 @@ Each `days[]` entry:
   "detail": "Tue 93 g, Wed 50 g, Fri 107 g",
   "dates": ["2026-12-01", "2026-12-02", "2026-12-04"], "meal_ids": [] }
 ```
+
+**No data is not a miss.** `goal_score.pct` is met ÷ evaluated; goal-days
+without input (no health sync, no analysis, nothing logged) are counted in
+`no_data` and left out. Report "39% of the 18 goal-days that could be judged;
+45 had no data" rather than "39%". When meals were logged but none analyzed,
+a `high` logging flag says so.
 
 `severity`: `high`, `medium`, `info`. `category`: `logging`, `timing`,
 `nutrition`, `hydration`, `activity`, `sleep`, `wellbeing`, `body`.

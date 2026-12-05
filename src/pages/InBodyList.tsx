@@ -67,7 +67,7 @@ export function InBodyListPage() {
         </div>
       }
       fab={
-        role === "owner" ? (
+        role != null ? (
           <Button
             asChild
             className="fixed bottom-20 right-6 z-30 h-14 w-14 rounded-full p-0 shadow-lg safe-bottom"
@@ -91,14 +91,14 @@ export function InBodyListPage() {
           {rows.map((row) => (
             <div
               key={row.id}
-              className={`inset-group-row px-4 py-3 ${role === "owner" ? "active:bg-muted/40" : ""}`}
+              className={`inset-group-row px-4 py-3 ${role != null ? "active:bg-muted/40" : ""}`}
               onClick={
-                role === "owner"
+                role != null
                   ? () => navigate(`/inbody/${row.id}/edit`)
                   : undefined
               }
               onKeyDown={
-                role === "owner"
+                role != null
                   ? (e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         navigate(`/inbody/${row.id}/edit`);
@@ -106,8 +106,8 @@ export function InBodyListPage() {
                     }
                   : undefined
               }
-              role={role === "owner" ? "button" : undefined}
-              tabIndex={role === "owner" ? 0 : undefined}
+              role={role != null ? "button" : undefined}
+              tabIndex={role != null ? 0 : undefined}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>

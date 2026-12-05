@@ -3,7 +3,7 @@ import { isHeicMimeType } from "./image-mime";
 
 // Kimi K2.6 was deprecated on Workers AI on 2026-11-20; Gemma 4 is the
 // vision model already proven on InBody scans in this app.
-const MEAL_VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export const MEAL_VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export const MEAL_ANALYZE_PROMPT = `You are a nutrition assistant looking at one or more photos of a single meal (the photos show the same meal from different angles or its separate dishes).
 

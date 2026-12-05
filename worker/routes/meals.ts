@@ -10,7 +10,14 @@ import { parseMealType, parseMealTypeFromJson } from "../lib/meal-type";
 import { parseInstant } from "../lib/tz";
 import { parsePlaceInput, resolvePlace } from "../lib/location";
 import { resolveImageMimeType } from "../lib/image-mime";
-import { analyzeMealPhotos } from "../lib/meal-analyze";
+import { MEAL_VISION_MODEL } from "../lib/meal-analyze";
+import { notifyRole, otherRole } from "../lib/reminders";
+import {
+  analysisStatus,
+  analyzeMealById,
+  classifyError,
+  mealsToReanalyze,
+} from "../lib/analysis-queue";
 import { contextFromForm, parseMealContext, type MealContext } from "../lib/meal-context";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
@@ -40,6 +47,52 @@ meals.get("/", async (c) => {
     to: c.req.query("to"),
   });
   return c.json(data);
+});
+
+/**
+ * GET /api/meals/analysis-status — health of the AI analysis pipeline:
+ * counts, last success/failure, errors by code and the unanalyzed meals.
+ */
+meals.get("/analysis-status", async (c) => c.json(await analysisStatus(c.env)));
+
+/**
+ * POST /api/meals/reanalyze?from=&to=&all=&limit= (owner) — analyze meals in
+ * bulk. Default: every unanalyzed meal with photos (newest first); `all=1`
+ * re-runs analyzed ones too. Works through at most `limit` (default 10,
+ * max 25) per call and reports `remaining`, so call again until it is 0.
+ */
+meals.post("/reanalyze", async (c) => {
+  if (c.get("role") !== "owner") return c.json({ error: "Forbidden" }, 403);
+  const from = c.req.query("from");
+  const to = c.req.query("to");
+  const fromIso = from ? parseInstant(from) : undefined;
+  const toIso = to ? parseInstant(/^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59.999Z` : to) : undefined;
+  if ((from && !fromIso) || (to && !toIso)) {
+    return c.json({ error: "from/to must be ISO timestamps or YYYY-MM-DD" }, 400);
+  }
+  const limit = Math.min(25, Math.max(1, Number(c.req.query("limit")) || 10));
+  const all = ["1", "true"].includes(c.req.query("all") ?? "");
+  const ids = await mealsToReanalyze(c.env, { from: fromIso ?? undefined, to: toIso ?? undefined, all });
+  const batch = ids.slice(0, limit);
+  const results: { id: string; ok: boolean; code?: string; error?: string }[] = [];
+  for (const id of batch) {
+    try {
+      await analyzeMealById(c.env, id);
+      results.push({ id, ok: true });
+    } catch (err) {
+      const e = classifyError(err);
+      results.push({ id, ok: false, code: e.code, error: e.message });
+      if (e.code === "model_unavailable" || e.code === "rate_limited") break;
+    }
+  }
+  const done = results.length;
+  return c.json({
+    analyzed: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    // Re-running everything: what wasn't reached. Missing only: what is still unanalyzed.
+    remaining: all ? ids.length - done : ids.length - results.filter((r) => r.ok).length,
+    results,
+  });
 });
 
 meals.get("/:id", async (c) => {
@@ -324,6 +377,16 @@ meals.post("/:id/comments", async (c) => {
     .bind(id, mealId, authorRole, text, now)
     .run();
 
+  const to = otherRole(authorRole);
+  if (to) {
+    c.executionCtx.waitUntil(
+      notifyRole(c.env, to, {
+        title: `${authorRole === "dietitian" ? "Dietitian" : "Client"} commented on ${existing.meal_type}`,
+        body: text.slice(0, 160),
+        url: `/review?tab=diary&meal=${mealId}`,
+      }),
+    );
+  }
   return c.json(
     {
       id,
@@ -336,67 +399,98 @@ meals.post("/:id/comments", async (c) => {
   );
 });
 
+/**
+ * POST /api/meals/:id/analyze (owner) — run (or re-run) the AI estimate.
+ * On failure answers 422 with { error, code, retryable, attempts } and the
+ * error is stored on the meal (ai_error / ai_error_code) for later reads.
+ */
 meals.post("/:id/analyze", async (c) => {
   if (c.get("role") !== "owner") {
     return c.json({ error: "Forbidden" }, 403);
   }
-
   const mealId = c.req.param("id");
   const existing = await getMeal(c.env.DB, mealId);
-  if (!existing) {
-    return c.json({ error: "Not found" }, 404);
-  }
-
-  if (!existing.photos.length) {
-    return c.json({ error: "This meal has no photos to analyze." }, 400);
-  }
-
+  if (!existing) return c.json({ error: "Not found" }, 404);
   try {
-    const images = [];
-    for (const photo of existing.photos) {
-      const object = await c.env.PHOTOS.get(photo.r2_key);
-      if (!object) continue;
-      images.push({
-        bytes: new Uint8Array(await object.arrayBuffer()),
-        mimeType: object.httpMetadata?.contentType ?? "image/jpeg",
-      });
-    }
-
-    if (!images.length) {
-      return c.json({ error: "Could not load any photos for this meal." }, 400);
-    }
-
-    const analysis = await analyzeMealPhotos(
-      c.env.AI,
-      images,
-      existing.user_notes,
-    );
-    const now = new Date().toISOString();
-
-    await c.env.DB.prepare(
-      "UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, updated_at = ? WHERE id = ?",
-    )
-      .bind(JSON.stringify(analysis), now, now, mealId)
-      .run();
-
-    const meal = await getMeal(c.env.DB, mealId);
-    return c.json(meal);
+    await analyzeMealById(c.env, mealId);
+    return c.json(await getMeal(c.env.DB, mealId));
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("agree")) {
-      return c.json(
-        {
-          error:
-            "Workers AI needs a one-time model license acceptance. Retry in a few seconds.",
-        },
-        422,
-      );
-    }
+    const e = classifyError(err);
+    const status = e.code === "no_photos" || e.code === "photos_missing" ? 400 : 422;
     return c.json(
-      { error: message || "AI analysis failed. Try again." },
-      422,
+      {
+        error: e.message,
+        code: e.code,
+        retryable: e.retryable,
+        attempts: (existing.ai_attempts ?? 0) + 1,
+        model: MEAL_VISION_MODEL,
+      },
+      status,
     );
   }
+});
+
+/**
+ * POST /api/meals/:id/nutrition (dietitian or owner) — correct the AI's
+ * numbers. Body: { kcal?, protein_g?, carb_g?, fat_g?, fiber_g?, note? }; at
+ * least one number. kcal defaults to 4·carb + 4·protein + 9·fat when all
+ * three grams are given. Totals and goals use the correction; the AI
+ * estimate stays in ai_analysis. DELETE removes the correction.
+ */
+meals.post("/:id/nutrition", async (c) => {
+  const role = c.get("role");
+  if (role !== "owner" && role !== "dietitian") return c.json({ error: "Forbidden" }, 403);
+  const mealId = c.req.param("id");
+  if (!(await getMeal(c.env.DB, mealId))) return c.json({ error: "Not found" }, 404);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return c.json({ error: "JSON body required" }, 400);
+  const limits: Record<string, number> = { kcal: 6000, protein_g: 400, carb_g: 800, fat_g: 400, fiber_g: 150 };
+  const out: Record<string, number | string | null> = {};
+  for (const [key, max] of Object.entries(limits)) {
+    const v = body[key];
+    if (v === undefined || v === null || v === "") continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > max) {
+      return c.json({ error: `${key} must be a number between 0 and ${max}` }, 400);
+    }
+    out[key] = Math.round(n);
+  }
+  if (!Object.keys(out).length) {
+    return c.json({ error: "Provide at least one of kcal, protein_g, carb_g, fat_g, fiber_g" }, 400);
+  }
+  if (out.kcal == null && out.carb_g != null && out.protein_g != null && out.fat_g != null) {
+    out.kcal = Math.round((out.carb_g as number) * 4 + (out.protein_g as number) * 4 + (out.fat_g as number) * 9);
+  }
+  out.note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null;
+  out.by = role;
+  out.at = new Date().toISOString();
+  await c.env.DB.prepare("UPDATE meal_entries SET nutrition_override = ?, updated_at = ? WHERE id = ?")
+    .bind(JSON.stringify(out), out.at, mealId)
+    .run();
+  const to = otherRole(role);
+  if (to) {
+    c.executionCtx.waitUntil(
+      notifyRole(c.env, to, {
+        title: "Meal nutrition corrected",
+        body: [out.kcal != null ? `${out.kcal} kcal` : null, out.protein_g != null ? `${out.protein_g} g protein` : null, out.note]
+          .filter(Boolean)
+          .join(" · "),
+        url: `/review?tab=diary&meal=${mealId}`,
+      }),
+    );
+  }
+  return c.json(await getMeal(c.env.DB, mealId));
+});
+
+meals.delete("/:id/nutrition", async (c) => {
+  const role = c.get("role");
+  if (role !== "owner" && role !== "dietitian") return c.json({ error: "Forbidden" }, 403);
+  const mealId = c.req.param("id");
+  if (!(await getMeal(c.env.DB, mealId))) return c.json({ error: "Not found" }, 404);
+  await c.env.DB.prepare("UPDATE meal_entries SET nutrition_override = NULL, updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), mealId)
+    .run();
+  return c.json(await getMeal(c.env.DB, mealId));
 });
 
 export default meals;

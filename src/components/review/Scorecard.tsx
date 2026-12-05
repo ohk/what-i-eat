@@ -141,7 +141,14 @@ export function GoalScorecard({ review }: { review: WeekReview }) {
                 {g.period === "week" && g.in_progress ? (
                   <span className="text-xs text-muted-foreground">in progress</span>
                 ) : (
-                  <Ratio met={g.met} evaluated={g.evaluated} />
+                  <>
+                    <Ratio met={g.met} evaluated={g.evaluated} />
+                    {g.no_data > 0 && (
+                      <span className="block text-[0.6875rem] text-muted-foreground" title="Days with no input to judge — neither met nor missed">
+                        {g.no_data} {g.period === "day" ? `day${g.no_data === 1 ? "" : "s"}` : ""} no data
+                      </span>
+                    )}
+                  </>
                 )}
               </td>
               <td className="py-2 pl-2 text-xs tabular-nums text-muted-foreground">
@@ -190,6 +197,7 @@ export function GoalScore({ review }: { review: WeekReview }) {
         <p className="text-sm font-semibold">Goals met</p>
         <p className="text-xs text-muted-foreground">
           {s.met} of {s.evaluated} goal-days
+          {s.no_data > 0 && <span title="Missing input (no health sync, analysis or log) — not counted as missed"> · {s.no_data} no data</span>}
         </p>
         {diff != null && (
           <p className={cn("mt-0.5 text-xs font-medium", diff > 2 ? "text-emerald-700" : diff < -2 ? "text-rose-700" : "text-muted-foreground")}>

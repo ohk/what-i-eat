@@ -88,6 +88,30 @@ function MealRow({
 
       {analysis && <MealAiNotes analysis={analysis} />}
 
+      {meal.nutrition_override && (
+        <p className="mt-2 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
+          <span className="font-semibold">Corrected by {meal.nutrition_override.by === "dietitian" ? "dietitian" : "you"}:</span>{" "}
+          {[
+            meal.nutrition_override.kcal != null ? `${meal.nutrition_override.kcal} kcal` : null,
+            meal.nutrition_override.protein_g != null ? `P ${meal.nutrition_override.protein_g} g` : null,
+            meal.nutrition_override.carb_g != null ? `C ${meal.nutrition_override.carb_g} g` : null,
+            meal.nutrition_override.fat_g != null ? `F ${meal.nutrition_override.fat_g} g` : null,
+            meal.nutrition_override.fiber_g != null ? `fiber ${meal.nutrition_override.fiber_g} g` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          {meal.nutrition_override.note && <span className="text-primary/80"> — {meal.nutrition_override.note}</span>}
+          <span className="block text-primary/70">Totals use these numbers; the AI estimate above is kept for reference.</span>
+        </p>
+      )}
+
+      {!analysis && meal.ai_error && meal.photos.length > 0 && (
+        <p className="mt-2 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900">
+          Analysis failed{meal.ai_attempts ? ` (${meal.ai_attempts} attempt${meal.ai_attempts === 1 ? "" : "s"})` : ""}: {meal.ai_error}
+          {(meal.ai_attempts ?? 0) < 6 && " It retries automatically."}
+        </p>
+      )}
+
       {role === "owner" && meal.photos.length > 0 && (
         <div className="mt-2" onClick={(e) => e.stopPropagation()}>
           <Button

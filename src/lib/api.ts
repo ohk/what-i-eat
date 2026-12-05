@@ -20,12 +20,30 @@ export interface Meal {
   dietitian_notes: string | null;
   ai_analysis: string | null;
   ai_analyzed_at: string | null;
+  /** Last failed analysis attempt (cleared on success). */
+  ai_error?: string | null;
+  ai_error_code?: string | null;
+  ai_attempts?: number;
+  ai_last_attempt_at?: string | null;
+  /** Dietitian/owner correction of the AI numbers; totals prefer it. */
+  nutrition_override?: NutritionOverride | null;
   /** IANA zone and city the meal was logged in (eaten_at is UTC). */
   tz?: string | null;
   city?: string | null;
   created_at: string;
   updated_at: string;
   photos: MealPhoto[];
+}
+
+export interface NutritionOverride {
+  kcal?: number;
+  protein_g?: number;
+  carb_g?: number;
+  fat_g?: number;
+  fiber_g?: number;
+  note?: string | null;
+  by: Role;
+  at: string;
 }
 
 export interface MealAiAnalysis {
@@ -657,6 +675,9 @@ export interface WeekMealReview {
   user_notes: string | null;
   dietitian_notes: string | null;
   analyzed: boolean;
+  nutrition_source: "ai" | "dietitian" | "owner" | null;
+  ai_estimate: { kcal: number | null; protein_g: number | null; carb_g: number | null; fat_g: number | null; fiber_g: number | null } | null;
+  override_note: string | null;
   kcal: number | null;
   protein_g: number | null;
   carb_g: number | null;
@@ -837,7 +858,8 @@ export interface WeekSummary {
     locations: Record<string, number>;
     eating_out_meals: number;
   };
-  goal_score: { met: number; evaluated: number; pct: number | null };
+  goal_score: { met: number; evaluated: number; no_data: number; pct: number | null };
+  meals_unanalyzed: number;
 }
 
 export interface GoalWeek {
@@ -853,6 +875,7 @@ export interface GoalWeek {
   evaluated: number;
   value: number | null;
   in_progress: boolean;
+  no_data: number;
   prev: { met: number; evaluated: number; value: number | null } | null;
 }
 
@@ -941,13 +964,151 @@ export async function getGoals(): Promise<Goal[]> {
 
 export async function saveGoals(
   goals: { key: GoalKey; target?: number; enabled?: boolean }[],
+  reason?: string,
 ): Promise<Goal[]> {
   const res = await apiFetch<{ goals: Goal[] }>("/api/goals", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ goals }),
+    body: JSON.stringify({ goals, reason: reason?.trim() || undefined }),
   });
   return res.goals;
+}
+
+export interface GoalChange {
+  id: string;
+  goal_key: GoalKey;
+  label: string;
+  old_target: number | null;
+  new_target: number;
+  old_display: string | null;
+  new_display: string;
+  old_enabled: boolean | null;
+  new_enabled: boolean;
+  reason: string | null;
+  changed_by: Role;
+  changed_at: string;
+}
+
+export async function getGoalHistory(limit = 50): Promise<GoalChange[]> {
+  const res = await apiFetch<{ changes: GoalChange[] }>(`/api/goals/history?limit=${limit}`);
+  return res.changes;
+}
+
+const json = (body: unknown): RequestInit => ({
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export async function setMealNutrition(
+  id: string,
+  values: { kcal?: number; protein_g?: number; carb_g?: number; fat_g?: number; fiber_g?: number; note?: string },
+): Promise<Meal> {
+  return apiFetch(`/api/meals/${id}/nutrition`, { method: "POST", ...json(values) });
+}
+
+export async function clearMealNutrition(id: string): Promise<Meal> {
+  return apiFetch(`/api/meals/${id}/nutrition`, { method: "DELETE" });
+}
+
+export interface AnalysisStatus {
+  model: string;
+  meals_with_photos: number;
+  analyzed: number;
+  unanalyzed: number;
+  failing: number;
+  auto_retrying: number;
+  needs_attention: number;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  errors_by_code: Record<string, number>;
+  pending: { id: string; eaten_at: string; meal_type: string; ai_attempts: number; ai_error_code: string | null; ai_error: string | null }[];
+}
+
+export async function getAnalysisStatus(): Promise<AnalysisStatus> {
+  return apiFetch("/api/meals/analysis-status");
+}
+
+export async function reanalyzeMeals(opts: { from?: string; to?: string; limit?: number } = {}): Promise<{
+  analyzed: number;
+  failed: number;
+  remaining: number;
+  results: { id: string; ok: boolean; code?: string; error?: string }[];
+}> {
+  const q = new URLSearchParams();
+  if (opts.from) q.set("from", opts.from);
+  if (opts.to) q.set("to", opts.to);
+  if (opts.limit) q.set("limit", String(opts.limit));
+  return apiFetch(`/api/meals/reanalyze?${q}`, { method: "POST" });
+}
+
+export interface InboxItem {
+  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "visit";
+  id: string;
+  at: string;
+  by: Role;
+  title: string;
+  body: string | null;
+  meal_id: string | null;
+  week_start: string | null;
+  url: string;
+  unread: boolean;
+}
+
+export async function getInbox(): Promise<{ unread: number; last_read_at: string | null; items: InboxItem[] }> {
+  return apiFetch("/api/inbox");
+}
+
+export async function markInboxRead(): Promise<void> {
+  await apiFetch("/api/inbox/read", { method: "POST", ...json({}) });
+}
+
+export interface Visit {
+  id: string;
+  visited_at: string;
+  date: string;
+  weight_kg: number | null;
+  inbody_result_id: string | null;
+  notes: string | null;
+  next_steps: string | null;
+  created_by: Role;
+  created_at: string;
+  inbody: { measured_at: string; weight_kg: number; skeletal_muscle_mass_kg: number | null; body_fat_percent: number | null } | null;
+}
+
+export async function listVisits(from?: string, to?: string): Promise<Visit[]> {
+  const q = new URLSearchParams();
+  if (from) q.set("from", from);
+  if (to) q.set("to", to);
+  const res = await apiFetch<{ visits: Visit[] }>(`/api/visits?${q}`);
+  return res.visits;
+}
+
+export async function createVisit(v: {
+  visited_at?: string;
+  weight_kg?: number | null;
+  inbody_result_id?: string | null;
+  notes?: string | null;
+  next_steps?: string | null;
+}): Promise<Visit> {
+  return apiFetch("/api/visits", { method: "POST", ...json(v) });
+}
+
+export async function deleteVisit(id: string): Promise<void> {
+  await apiFetch(`/api/visits/${id}`, { method: "DELETE" });
+}
+
+export interface LocationInfo {
+  current: { tz: string; city: string | null; started_at: string } | null;
+  tz: string;
+  home_tz: string | null;
+}
+
+export async function getLocation(): Promise<LocationInfo> {
+  return apiFetch("/api/location");
+}
+
+export async function setLocation(tz: string, city?: string): Promise<void> {
+  await apiFetch("/api/location", { method: "PUT", ...json({ tz, city }) });
 }
 
 export interface TrendWeek {

@@ -71,3 +71,37 @@ ones in the same request are still saved. Max 5000 records per request.
   (only the metrics that have data)
 - `GET /api/health/workouts?from=…&to=…`
 - `DELETE /api/health/metrics?metric=steps&date=YYYY-MM-DD[&source=…]` (owner)
+
+## iPhone: Shortcuts automation
+
+Nothing arrives until the phone sends it. One-time setup (the owner does this
+on the iPhone; the agent can walk them through it):
+
+0. The server needs a health ingest key (`HEALTH_INGEST_KEY`); the person who
+   runs the deployment sets it (`npm run setup:keys` or
+   `npx wrangler secret put HEALTH_INGEST_KEY`). The owner key also works,
+   but a write-only key is safer inside a Shortcut.
+1. Shortcuts app → Automation → **New** → **Time of Day**, e.g. 23:30,
+   Daily, **Run Immediately**.
+2. **Find Health Samples** → Type *Steps*, Start Date *is today* → **Calculate
+   Statistics** → *Sum*. Repeat for *Active Energy* and *Resting Energy*
+   (Sum), *Sleep* with start date *is yesterday* (Sum of hours, or use
+   duration), and *Weight* (Sort by Start Date, Latest First, Limit 1).
+3. **Format Date** → current date, custom format `yyyy-MM-dd`.
+4. **Dictionary** → `source: iphone` and `metrics`: a list of dictionaries
+   `{ metric, date, value }` (`steps`, `active_energy_kcal`,
+   `resting_energy_kcal`, `sleep_hours`, `weight_kg` with `unit: lb` if the
+   phone uses pounds).
+5. **Get Contents of URL** → `https://<this host>/api/health/ingest`, Method
+   **POST**, Header `Authorization: Bearer <HEALTH_INGEST_KEY>`, Request Body
+   **JSON** → the dictionary.
+6. Run it once by hand, then check `GET /api/health/daily?from=<today>&to=<today>`.
+
+Apps such as *Health Auto Export* can POST on a schedule too: use the same
+URL and header. Its metric names (`step_count`, `active_energy`,
+`basal_energy_burned`, `weight_body_mass`…) are accepted as aliases, but
+send records in the `metrics` array format above, not its nested format.
+
+Workouts: add a second automation (or the same one) with **Find Workouts**
+(start date is today) and send them in `workouts` with `start`, `end`,
+`type`, `energy_kcal`.

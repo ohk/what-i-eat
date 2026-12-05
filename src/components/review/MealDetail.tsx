@@ -5,7 +5,16 @@ import { MealComments } from "@/components/MealComments";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { updateMeal, type Role, type WeekMealReview, browserTimeZone } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import {
+  clearMealNutrition,
+  setMealNutrition,
+  updateMeal,
+  type NutritionOverride,
+  type Role,
+  type WeekMealReview,
+  browserTimeZone,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { LOCATION_LABEL, weekday, awayLabel } from "./format";
 
@@ -60,6 +69,172 @@ function Fact({ label, value }: { label: string; value: string }) {
 const HUNGER = ["", "Not hungry", "Slightly hungry", "Hungry", "Very hungry", "Starving"];
 const FULLNESS = ["", "Still hungry", "Satisfied", "Comfortably full", "Very full", "Overfull"];
 
+type NutrientKey = "kcal" | "protein_g" | "carb_g" | "fat_g" | "fiber_g";
+const NUTRIENTS: { key: NutrientKey; label: string; unit: string }[] = [
+  { key: "kcal", label: "kcal", unit: "" },
+  { key: "protein_g", label: "Protein", unit: "g" },
+  { key: "carb_g", label: "Carbs", unit: "g" },
+  { key: "fat_g", label: "Fat", unit: "g" },
+  { key: "fiber_g", label: "Fiber", unit: "g" },
+];
+
+/** Recomputes a review meal's numbers after a correction is saved or removed (mirrors the server). */
+function withOverride(meal: WeekMealReview, o: NutritionOverride | null): WeekMealReview {
+  const ai =
+    meal.ai_estimate ??
+    (meal.nutrition_source === "ai"
+      ? { kcal: meal.kcal, protein_g: meal.protein_g, carb_g: meal.carb_g, fat_g: meal.fat_g, fiber_g: meal.fiber_g }
+      : { kcal: null, protein_g: null, carb_g: null, fat_g: null, fiber_g: null });
+  const hadAi = meal.ai_estimate != null || meal.nutrition_source === "ai";
+  if (!o) {
+    return { ...meal, ...ai, analyzed: hadAi, nutrition_source: hadAi ? "ai" : null, ai_estimate: null, override_note: null };
+  }
+  const pick = (k: NutrientKey) => (o[k] != null ? (o[k] as number) : ai[k]);
+  const next = { kcal: pick("kcal"), protein_g: pick("protein_g"), carb_g: pick("carb_g"), fat_g: pick("fat_g"), fiber_g: pick("fiber_g") };
+  const gramsChanged = o.carb_g != null || o.protein_g != null || o.fat_g != null;
+  if (o.kcal == null && gramsChanged && next.carb_g != null && next.protein_g != null && next.fat_g != null) {
+    next.kcal = Math.round(next.carb_g * 4 + next.protein_g * 4 + next.fat_g * 9);
+  }
+  return {
+    ...meal,
+    ...next,
+    analyzed: true,
+    nutrition_source: o.by,
+    ai_estimate: hadAi ? ai : null,
+    override_note: o.note ?? null,
+  };
+}
+
+function NutritionCorrection({
+  meal,
+  role,
+  onSaved,
+}: {
+  meal: WeekMealReview;
+  role: Role;
+  onSaved: (meal: WeekMealReview) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<NutrientKey, string>>({ kcal: "", protein_g: "", carb_g: "", fat_g: "", fiber_g: "" });
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const corrected = meal.nutrition_source === "dietitian" || meal.nutrition_source === "owner";
+
+  useEffect(() => {
+    setOpen(false);
+    setError(null);
+    setValues({
+      kcal: meal.kcal != null ? String(meal.kcal) : "",
+      protein_g: meal.protein_g != null ? String(meal.protein_g) : "",
+      carb_g: meal.carb_g != null ? String(meal.carb_g) : "",
+      fat_g: meal.fat_g != null ? String(meal.fat_g) : "",
+      fiber_g: meal.fiber_g != null ? String(meal.fiber_g) : "",
+    });
+    setNote(meal.override_note ?? "");
+  }, [meal.id, meal.kcal, meal.protein_g, meal.carb_g, meal.fat_g, meal.fiber_g, meal.override_note]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Partial<Record<NutrientKey, number>> = {};
+      const base = meal.ai_estimate ?? meal;
+      for (const n of NUTRIENTS) {
+        const t = values[n.key].trim();
+        if (!t) continue;
+        const v = Math.round(Number(t));
+        // Only send what differs from the AI estimate, so the AI keeps filling the rest.
+        if (corrected || v !== base[n.key]) body[n.key] = v;
+      }
+      // Changed grams but left kcal as it was: let the server derive kcal from the grams.
+      if (body.kcal != null && body.kcal === meal.kcal && (body.protein_g != null || body.carb_g != null || body.fat_g != null)) {
+        delete body.kcal;
+      }
+      const updated = await setMealNutrition(meal.id, { ...body, note: note.trim() || undefined });
+      onSaved(withOverride(meal, updated.nutrition_override ?? null));
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await clearMealNutrition(meal.id);
+      onSaved(withOverride(meal, null));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not remove");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {corrected && (
+        <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
+          <span className="font-semibold">Corrected by {meal.nutrition_source === role ? "you" : meal.nutrition_source}.</span>
+          {meal.ai_estimate && (
+            <>
+              {" "}AI estimated {meal.ai_estimate.kcal ?? "—"} kcal · P {meal.ai_estimate.protein_g ?? "—"} g · C{" "}
+              {meal.ai_estimate.carb_g ?? "—"} g · F {meal.ai_estimate.fat_g ?? "—"} g.
+            </>
+          )}
+          {meal.override_note && <span className="block text-primary/80">“{meal.override_note}”</span>}
+        </p>
+      )}
+      {!open ? (
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" className="rounded-full" onClick={() => setOpen(true)}>
+            {corrected ? "Edit correction" : "Correct the numbers"}
+          </Button>
+          {corrected && (
+            <Button variant="ghost" size="sm" className="rounded-full" disabled={busy} onClick={remove}>
+              Use AI estimate
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2 rounded-xl bg-muted/60 p-3">
+          <div className="grid grid-cols-5 gap-2">
+            {NUTRIENTS.map((n) => (
+              <label key={n.key} className="text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">
+                {n.label}
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={values[n.key]}
+                  onChange={(e) => setValues((v) => ({ ...v, [n.key]: e.target.value }))}
+                  className="mt-1 h-9 tabular-nums"
+                />
+              </label>
+            ))}
+          </div>
+          <Input placeholder="Why? (optional, e.g. bigger rice portion)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <p className="text-[0.6875rem] text-muted-foreground">
+            Change protein/carbs/fat and kcal is recalculated. Week totals and goals use your numbers; the AI estimate stays visible.
+          </p>
+          <div className="flex items-center gap-2">
+            <Button size="sm" className="rounded-full" disabled={busy} onClick={save}>
+              {busy ? "Saving…" : "Save correction"}
+            </Button>
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 export interface MealRef {
   meal: WeekMealReview;
   date: string;
@@ -72,6 +247,7 @@ export function MealDetailDialog({
   onNavigate,
   onClose,
   onMealUpdated,
+  onNutritionChanged,
 }: {
   current: MealRef | null;
   list: MealRef[];
@@ -79,6 +255,8 @@ export function MealDetailDialog({
   onNavigate: (ref: MealRef) => void;
   onClose: () => void;
   onMealUpdated: (meal: WeekMealReview) => void;
+  /** Nutrition changed: the week's totals need recomputing. */
+  onNutritionChanged?: () => void;
 }) {
   const meal = current?.meal;
   const [draft, setDraft] = useState("");
@@ -190,6 +368,17 @@ export function MealDetailDialog({
                 </div>
               ) : (
                 !meal.skipped && <p className="text-sm text-muted-foreground">No AI estimate for this meal.</p>
+              )}
+
+              {!meal.skipped && (
+                <NutritionCorrection
+                  meal={meal}
+                  role={role}
+                  onSaved={(m) => {
+                    onMealUpdated(m);
+                    onNutritionChanged?.();
+                  }}
+                />
               )}
 
               {context.length > 0 && (

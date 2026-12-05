@@ -92,6 +92,14 @@ function MealCell({
               UPF
             </span>
           )}
+          {(meal.nutrition_source === "dietitian" || meal.nutrition_source === "owner") && (
+            <span
+              className="rounded bg-sky-500/15 px-1 text-[0.5625rem] font-semibold text-sky-800"
+              title={`Numbers corrected by ${meal.nutrition_source}${meal.ai_estimate?.kcal != null ? ` (AI: ${meal.ai_estimate.kcal} kcal)` : ""}`}
+            >
+              Fixed
+            </span>
+          )}
           {meal.dietitian_notes && (
             <span className="rounded bg-primary/10 px-1 text-[0.5625rem] font-semibold text-primary" title="Has your note">
               Note

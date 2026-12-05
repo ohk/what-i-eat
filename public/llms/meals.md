@@ -36,8 +36,54 @@ Returns `201` with the meal (shape below). Then analyze it.
 ## AI analysis: `POST /api/meals/:id/analyze` (owner)
 
 No body. Reads the meal's photos and `user_notes` and stores an estimate.
-Takes 5-20 s. Returns the updated meal. Errors come back as `422` with a
-message; retrying once is fine. A meal without photos returns `400`.
+Takes 5-20 s. Returns the updated meal.
+
+On failure the answer is `422` (or `400` for a meal without usable photos):
+
+```json
+{ "error": "Model @cf/… is unavailable: …", "code": "model_unavailable",
+  "retryable": true, "attempts": 2, "model": "@cf/google/gemma-4-26b-a4b-it" }
+```
+
+`code` is one of `no_photos`, `photos_missing`, `unsupported_image` (HEIC
+only; upload a JPEG), `model_license`, `model_unavailable`, `rate_limited`,
+`timeout`, `empty_response`, `unparseable_response`, `unknown`. The error is
+also stored on the meal (`ai_error`, `ai_error_code`, `ai_attempts`,
+`ai_last_attempt_at`) and cleared on success.
+
+**You don't have to retry by hand.** An hourly job re-analyzes every meal
+that has photos and no analysis — including meals you never called
+`/analyze` on — with backoff (≈30 min, 1 h, 3 h, 6 h, 12 h; up to 6
+attempts; permanent errors like `unsupported_image` are not retried). Tell
+the owner when an analysis failed and that it will retry.
+
+### Pipeline status: `GET /api/meals/analysis-status`
+
+```json
+{ "model": "@cf/google/gemma-4-26b-a4b-it", "meals_with_photos": 179,
+  "analyzed": 169, "unanalyzed": 10, "failing": 3, "auto_retrying": 7,
+  "needs_attention": 3, "last_success_at": "…", "last_failure_at": "…",
+  "errors_by_code": { "unsupported_image": 3 },
+  "pending": [{ "id": "…", "eaten_at": "…", "meal_type": "Dinner",
+                "ai_attempts": 2, "ai_error_code": "timeout", "ai_error": "…" }] }
+```
+
+Check it in the daily routine. `failing` > 0 with one code across many
+meals means the model or quota is down, not the photos.
+
+### Bulk: `POST /api/meals/reanalyze?from=&to=&all=&limit=` (owner)
+
+Analyzes unanalyzed meals with photos, newest first; `all=1` re-runs ones
+already analyzed. `from`/`to` are ISO timestamps or `YYYY-MM-DD` (a bare `to`
+date includes that whole UTC day). Handles at most `limit` meals per call
+(default 10, max 25) and stops early if the model is down:
+
+```json
+{ "analyzed": 9, "failed": 1, "remaining": 4,
+  "results": [{ "id": "…", "ok": false, "code": "timeout", "error": "…" }] }
+```
+
+Call again until `remaining` is 0.
 
 `ai_analysis` on the meal is a **JSON string**; parse it:
 
@@ -63,6 +109,26 @@ message; retrying once is fine. A meal without photos returns `400`.
   older meals. Re-run `/analyze` to fill them.
 - These are estimates from a photo. Say so when you report them.
 
+## Correcting the numbers: `POST /api/meals/:id/nutrition` (dietitian or owner)
+
+When the AI is wrong (portion, hidden oil, the plate wasn't finished), store a
+correction instead of re-analyzing:
+
+```json
+{ "kcal": 700, "protein_g": 40, "carb_g": 70, "fat_g": 25, "fiber_g": 8,
+  "note": "Full plate of rice, not half" }
+```
+
+Any subset of the five numbers. When `kcal` is left out and you send
+carb, protein and fat, kcal = 4·carb + 4·protein + 9·fat. The meal gets
+`nutrition_override` = those numbers plus `note`, `by` (role) and `at`.
+Week totals, goals and calorie trends use the correction; `ai_analysis` is
+kept as it was, for audit. `DELETE /api/meals/:id/nutrition` goes back to the
+AI estimate. The other side is notified.
+
+Only correct numbers the owner or dietitian actually gave you; don't
+"correct" with your own guess.
+
 ## Meal shape
 
 ```json
@@ -70,6 +136,9 @@ message; retrying once is fine. A meal without photos returns `400`.
   "id": "uuid", "eaten_at": "2026-12-05T20:30:00.000Z", "meal_type": "Lunch",
   "user_notes": "chicken salad, no dressing", "dietitian_notes": null,
   "ai_analysis": "{…}", "ai_analyzed_at": "2026-12-05T20:31:02.000Z",
+  "ai_error": null, "ai_error_code": null, "ai_attempts": 1,
+  "ai_last_attempt_at": "2026-12-05T20:31:02.000Z",
+  "nutrition_override": null,
   "hunger_before": 4, "fullness_after": null, "location": "work",
   "mood": null, "portion_pct": null, "skipped": 0,
   "tz": "America/Los_Angeles", "city": "Los Angeles",

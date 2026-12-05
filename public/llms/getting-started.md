@@ -83,6 +83,28 @@ start to arrive at odd local hours.
 You can also pass `tz` (and `city`) on any single record instead, e.g. a meal
 logged after the fact from a place they've left.
 
+Before any location is set, records fall back to the home zone (`home_tz`,
+from the server config), then UTC. The web app asks the owner to confirm
+their location when none is set or when their device's zone differs.
+
+### Fixing old records: `POST /api/location/backfill` (owner)
+
+Records logged before the location was set have `tz: null` and are shown in
+the default zone. To tag them, first add the past moves to the history
+(`PUT /api/location` with a past `since`, oldest first; e.g. home zone since
+the first meal, then Istanbul since the arrival), then:
+
+```http
+POST /api/location/backfill
+{ "dry_run": true }
+```
+
+It fills `tz`/`city` on meals, water and InBody results from the history
+(the home zone before the first entry) and returns counts per table and zone.
+Run with `dry_run: true` first, show the owner the counts, then without it.
+Only rows with no `tz` change unless `overwrite: true`; `from`/`to` (ISO)
+limit the range.
+
 ## A good daily routine for an agent
 
 1. **Morning:** `GET /api/goals` to know today's targets. Optionally read
@@ -98,17 +120,25 @@ logged after the fact from a place they've left.
 4. **Water:** `POST /api/water` whenever the owner mentions drinking.
 5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
    alcohol) and `PUT /api/checkins/<today>`.
-6. **Once a week:** ask for the reflection on the last 7 days and
+6. **Daily, any time:** `GET /api/inbox?unread=1` — relay new comments,
+   notes, nutrition corrections and goal changes from the dietitian, then
+   `POST /api/inbox/read`. Also glance at `GET /api/meals/analysis-status`:
+   if `failing` > 0, tell the owner (analyses retry automatically).
+7. **Once a week:** ask for the reflection on the last 7 days and
    `PUT /api/reports/week/reflection`. Read the dietitian's feedback in
    `GET /api/reports/week` → `review.dietitian_note` and help the owner act
    on it.
 
 Health data (steps, sleep, weight, workouts) usually arrives from a phone
-automation; the agent only needs to read it.
+automation (setup in [Health data](/llms/health.md#iphone-shortcuts-automation));
+the agent only needs to read it. If `GET /api/health/daily` is empty for
+recent days, the automation isn't running — tell the owner instead of
+treating it as zero.
 
 ## Don't
 
-- Don't invent nutrition numbers. Use the AI analysis from `/analyze`, or
-  leave them out.
+- Don't invent nutrition numbers. Use the AI analysis from `/analyze`, a
+  correction the owner or dietitian gave you (`POST /api/meals/:id/nutrition`),
+  or leave them out.
 - Don't delete data unless the owner asks for that specific item.
 - Don't send the dietitian's notes or the owner's data anywhere else.

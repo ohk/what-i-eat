@@ -1,4 +1,23 @@
-import type { MealEntry, MealPhoto, MealWithPhotos } from "../types";
+import type { MealEntry, MealPhoto, MealWithPhotos, NutritionOverride } from "../types";
+
+const MEAL_COLUMNS =
+  "id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error, ai_error_code, ai_attempts, ai_last_attempt_at, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at";
+
+type MealRow = Omit<MealEntry, "nutrition_override"> & { nutrition_override: string | null };
+
+export function parseOverride(raw: string | null | undefined): NutritionOverride | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? (v as NutritionOverride) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toEntry(row: MealRow): MealEntry {
+  return { ...row, nutrition_override: parseOverride(row.nutrition_override) };
+}
 
 export interface MealFilters {
   q?: string;
@@ -68,10 +87,10 @@ export async function listMeals(
 
   const { results: entries } = await db
     .prepare(
-      `SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries${where} ORDER BY eaten_at DESC`,
+      `SELECT ${MEAL_COLUMNS} FROM meal_entries${where} ORDER BY eaten_at DESC`,
     )
     .bind(...binds)
-    .all<MealEntry>();
+    .all<MealRow>();
 
   if (!entries.length) {
     return [];
@@ -93,7 +112,7 @@ export async function listMeals(
   }
 
   return entries.map((entry) => ({
-    ...entry,
+    ...toEntry(entry),
     photos: photosByMeal.get(entry.id) ?? [],
   }));
 }
@@ -104,10 +123,10 @@ export async function getMeal(
 ): Promise<MealWithPhotos | null> {
   const entry = await db
     .prepare(
-      "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries WHERE id = ?",
+      `SELECT ${MEAL_COLUMNS} FROM meal_entries WHERE id = ?`,
     )
     .bind(id)
-    .first<MealEntry>();
+    .first<MealRow>();
 
   if (!entry) {
     return null;
@@ -120,7 +139,7 @@ export async function getMeal(
     .bind(id)
     .all<MealPhoto>();
 
-  return { ...entry, photos };
+  return { ...toEntry(entry), photos };
 }
 
 export async function deleteMealPhotosFromR2(
