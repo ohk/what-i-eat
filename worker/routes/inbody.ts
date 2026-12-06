@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
 import { parseInstant } from "../lib/tz";
 import { parsePlaceInput, resolvePlace } from "../lib/location";
 import {
@@ -205,8 +206,8 @@ inbody.post("/", async (c) => {
         intracellular_water_kg, extracellular_water_kg, dry_lean_mass_kg, ecw_tbw,
         segmental_lean_right_arm_kg, segmental_lean_left_arm_kg, segmental_lean_trunk_kg,
         segmental_lean_right_leg_kg, segmental_lean_left_leg_kg,
-        notes, scan_r2_key, tz, city, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        notes, scan_r2_key, tz, city, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -231,12 +232,23 @@ inbody.post("/", async (c) => {
         scanR2Key,
         place?.tz ?? null,
         place?.city ?? null,
+        actorOf(c),
         now,
         now,
       )
       .run();
 
     const row = await getInBodyResult(c.env.DB, id);
+    await emitEvent(c.env, "inbody.added", {
+      actor: actorOf(c),
+      ref_id: id,
+      data: {
+        measured_at: measuredAt,
+        weight_kg: metrics.weight_kg,
+        skeletal_muscle_mass_kg: metrics.skeletal_muscle_mass_kg ?? null,
+        body_fat_percent: metrics.body_fat_percent ?? null,
+      },
+    });
     return c.json(row, 201);
   } catch (err) {
     return c.json(

@@ -60,6 +60,9 @@ openssl rand -base64 32   # dietitian key
 ```bash
 wrangler secret put OWNER_ACCESS_KEY
 wrangler secret put DIETITIAN_ACCESS_KEY
+# optional
+wrangler secret put AGENT_ACCESS_KEY      # AI agent: scoped writes, audited (see /llms/agent.md)
+wrangler secret put HEALTH_INGEST_KEY     # write-only key for the iPhone health Shortcut
 ```
 
 For local dev, create `.dev.vars`:

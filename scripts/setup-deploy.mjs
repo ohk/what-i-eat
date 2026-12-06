@@ -324,11 +324,29 @@ async function configureSecrets() {
     fail("Owner and dietitian keys must be different");
   }
 
+  // Optional keys: an AI agent (scoped, audited) and the phone health automation.
+  const optional = {};
+  for (const [name, label] of [
+    ["AGENT_ACCESS_KEY", "Agent access key (AI agent: logs, reads, can't delete or change goals)"],
+    ["HEALTH_INGEST_KEY", "Health ingest key (write-only, for the iPhone Shortcut)"],
+  ]) {
+    const want = FLAG_YES
+      ? false
+      : (await prompt(`Set ${label}? (y/n)`, "n")).toLowerCase().startsWith("y");
+    if (want) optional[name] = await promptAccessKey(label);
+  }
+  const all = [ownerKey, dietitianKey, ...Object.values(optional)];
+  if (new Set(all).size !== all.length) fail("Every key must be different");
+
   heading("Storing secrets on Cloudflare");
   putSecret("OWNER_ACCESS_KEY", ownerKey);
   success("OWNER_ACCESS_KEY set");
   putSecret("DIETITIAN_ACCESS_KEY", dietitianKey);
   success("DIETITIAN_ACCESS_KEY set");
+  for (const [name, value] of Object.entries(optional)) {
+    putSecret(name, value);
+    success(`${name} set`);
+  }
 
   const writeLocal = FLAG_YES
     ? (await prompt("Write keys to .dev.vars for local dev? (y/n)", "n"))
@@ -341,7 +359,8 @@ async function configureSecrets() {
   if (writeLocal) {
     writeFileSync(
       DEV_VARS,
-      `OWNER_ACCESS_KEY=${ownerKey}\nDIETITIAN_ACCESS_KEY=${dietitianKey}\n`,
+      `OWNER_ACCESS_KEY=${ownerKey}\nDIETITIAN_ACCESS_KEY=${dietitianKey}\n` +
+        Object.entries(optional).map(([k, v]) => `${k}=${v}\n`).join(""),
     );
     success("Wrote .dev.vars (gitignored)");
 

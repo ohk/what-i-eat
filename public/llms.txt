@@ -2,19 +2,20 @@
 
 > Private food and health tracker for one person (the owner) and their dietitian. The owner logs meals (photos plus notes), water, daily check-ins and phone health data through a JSON/multipart HTTP API, usually via an AI agent. The dietitian reviews the week in the web UI and sets the goals the agent coaches toward.
 
-Everything lives under `/api` on this same origin. Every request needs an access key: `X-Access-Key: <key>` or `Authorization: Bearer <key>`. There is no sign-up, OAuth or public data. Keys are issued by the owner. Use the owner key for an agent acting for the owner.
+Everything lives under `/api` on this same origin. Every request needs an access key: `X-Access-Key: <key>` or `Authorization: Bearer <key>`. There is no sign-up, OAuth or public data. Keys are issued by the owner. An agent uses the agent key if the owner issued one (attributed and audited), else the owner key.
 
 All timestamps are UTC (ISO 8601). Each record also stores the time zone and city it was logged in, because the owner travels, and day-based views convert to the viewer's zone. Before acting, read [Getting started](/llms/getting-started.md): roles, time rules, travel, errors and a suggested daily routine. The pages below are plain Markdown. [llms-full.txt](/llms-full.txt) has all of them in one file.
 
 ## Docs
 
 - [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
-- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (photo or text-only, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
 - [Water](/llms/water.md): log and read water intake
 - [Goals and check-ins](/llms/goals-checkins.md): the dietitian's targets to coach toward, and the daily wellbeing check-in
 - [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
 - [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
 - [Body composition (InBody)](/llms/inbody.md): InBody scans and the AI scan extraction
+- [Agent tools](/llms/agent.md): event feed (`GET /api/events?since=`), audit log, data health (`GET /api/status`), energy balance and projected date for the target weight (`GET /api/energy`)
 - [Visits and inbox](/llms/visits.md): the dietitian's visit log (weigh-in, scan, notes) and the unread inbox of comments, notes, corrections and goal changes
 
 ## Optional

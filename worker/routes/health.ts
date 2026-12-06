@@ -13,6 +13,7 @@ import {
 } from "../lib/health";
 import { addDays, isDateString } from "../lib/tz";
 import { ownerTimeZone } from "../lib/location";
+import { healthSyncStatus } from "../lib/data-status";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -191,6 +192,12 @@ function rangeParams(
   const start = isDateString(from) ? from : addDays(end, -29);
   return start <= end ? { from: start, to: end } : null;
 }
+
+/** GET /api/health/status — last sync per metric, staleness, whether the ingest key is set. */
+health.get("/status", async (c) => {
+  if (!c.get("role")) return c.json({ error: "Forbidden" }, 403);
+  return c.json(await healthSyncStatus(c.env));
+});
 
 /** GET /api/health/daily?from=YYYY-MM-DD&to=YYYY-MM-DD */
 health.get("/daily", async (c) => {

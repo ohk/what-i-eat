@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 23;
+const MINOR = 24;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,20 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.24",
+    date: "2026-12-06",
+    changes: [
+      "Quick-tap meal context when logging: hunger, fullness, where, and how much you ate.",
+      "Meals without a photo get a nutrition estimate from the description, marked \"From text\" and low confidence.",
+      "AI estimates now list the assumed grams per food and a confidence level, so a portion can be corrected, not just the total.",
+      "Energy balance and weight trajectory in the week review: intake minus what you burned, and a projected date for the target weight.",
+      "Missing data is no longer counted as zero: unlogged water days, missing check-ins, no health sync and an old weigh-in are flagged separately.",
+      "Calories are shown against the 2,000 kcal reference even while the cap goal is off; partly logged days show their total as a minimum (≥).",
+      "Data health in Settings shows failed analyses, health sync, weight and logging gaps. The full backup now includes check-ins, health, goals, visits and reviews.",
+      "The weekly AI summary refreshes every morning on its own.",
+    ],
+  },
   {
     version: "0.23",
     date: "2026-12-05",

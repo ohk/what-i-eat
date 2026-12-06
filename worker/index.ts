@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import type { Env } from "./types";
+import type { Actor, Env } from "./types";
+import { timingSafeEqual } from "./lib/auth";
 import analytics from "./routes/analytics";
 import inbody from "./routes/inbody";
 import meals from "./routes/meals";
@@ -15,10 +16,60 @@ import checkins from "./routes/checkins";
 import location from "./routes/location";
 import { sendMealReminders } from "./lib/reminders";
 import { retryPendingAnalyses } from "./lib/analysis-queue";
+import { runDailyJobs } from "./lib/daily-jobs";
 import inbox from "./routes/inbox";
 import visits from "./routes/visits";
+import { audit, energy, events, status } from "./routes/ops";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { actor?: Actor } }>();
+
+/** Writes the agent key may not make (it acts as the owner otherwise). */
+const AGENT_DENY: { methods: string[]; path: RegExp; why: string }[] = [
+  { methods: ["DELETE"], path: /.*/, why: "The agent can't delete records; the owner can undo from the app." },
+  { methods: ["PUT", "POST", "PATCH"], path: /^\/api\/goals/, why: "Goals are set by the owner or dietitian." },
+  { methods: ["PUT"], path: /^\/api\/energy\/target/, why: "The weight target is set by the owner or dietitian." },
+  { methods: ["POST", "PATCH"], path: /^\/api\/(meals\/[^/]+\/comments|comments)/, why: "Comments are written by people." },
+  { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/meals\/[^/]+\/nutrition/, why: "Nutrition corrections are for the dietitian or owner." },
+  { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/visits/, why: "Visits are logged by the dietitian." },
+  { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/push/, why: "Push subscriptions belong to devices." },
+];
+
+const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+async function actorForKey(env: Env, key: string | null): Promise<Actor | "ingest" | null> {
+  if (!key) return __DEV_AUTH_BYPASS__ ? "owner" : null;
+  if (env.OWNER_ACCESS_KEY && (await timingSafeEqual(key, env.OWNER_ACCESS_KEY))) return "owner";
+  if (env.DIETITIAN_ACCESS_KEY && (await timingSafeEqual(key, env.DIETITIAN_ACCESS_KEY))) return "dietitian";
+  if (env.AGENT_ACCESS_KEY && (await timingSafeEqual(key, env.AGENT_ACCESS_KEY))) return "agent";
+  if (env.HEALTH_INGEST_KEY && (await timingSafeEqual(key, env.HEALTH_INGEST_KEY))) return "ingest";
+  return __DEV_AUTH_BYPASS__ ? "owner" : null;
+}
+
+/**
+ * Tags agent requests (routes read it via actorOf), enforces the agent deny
+ * list, and records every authenticated write in audit_log.
+ */
+app.use("/api/*", async (c, next) => {
+  const write = WRITE.has(c.req.method);
+  const bearer = c.req.header("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? null;
+  const key = c.req.header("X-Access-Key") ?? bearer;
+  if (!write && !key) return next();
+  const actor = await actorForKey(c.env, key);
+  if (actor === "agent") {
+    c.set("actor", "agent");
+    const deny = write && AGENT_DENY.find((d) => d.methods.includes(c.req.method) && d.path.test(c.req.path));
+    if (deny) return c.json({ error: `Forbidden for the agent key: ${deny.why}`, code: "agent_forbidden" }, 403);
+  }
+  await next();
+  if (!write || !actor || c.res.status === 401) return;
+  const ref = c.req.path.match(/^\/api\/[a-z]+\/([0-9a-f-]{36})/)?.[1] ?? null;
+  c.executionCtx.waitUntil(
+    c.env.DB.prepare("INSERT INTO audit_log (at, actor, method, path, status, run_id, ref_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(new Date().toISOString(), actor, c.req.method, c.req.path, c.res.status, c.req.header("X-Agent-Run")?.slice(0, 120) ?? null, ref)
+      .run()
+      .catch((e) => console.error("audit insert failed", e)),
+  );
+});
 
 app.route("/api/meals", meals);
 app.route("/api/photos", photos);
@@ -35,6 +86,10 @@ app.route("/api/checkins", checkins);
 app.route("/api/location", location);
 app.route("/api/inbox", inbox);
 app.route("/api/visits", visits);
+app.route("/api/events", events);
+app.route("/api/audit", audit);
+app.route("/api/status", status);
+app.route("/api/energy", energy);
 
 export default {
   fetch: app.fetch,
@@ -46,5 +101,7 @@ export default {
     ctx.waitUntil(sendMealReminders(env));
     // Failed or never-run meal analyses are retried with backoff.
     ctx.waitUntil(retryPendingAnalyses(env));
+    // Owner-local daily jobs: AI week summary, attention + check-in events, pruning.
+    ctx.waitUntil(runDailyJobs(env));
   },
 };

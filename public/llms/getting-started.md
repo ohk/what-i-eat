@@ -18,12 +18,18 @@ Authorization: Bearer <key>
 | --- | --- | --- |
 | Owner key | `owner` | Everything: log, edit and delete meals, water, check-ins, health data and InBody; set goals; write the weekly reflection |
 | Dietitian key | `dietitian` | Read everything; write dietitian notes on meals, weekly feedback and comments; set goals |
+| Agent key | `owner` (actor `agent`) | Read everything; log meals, water, check-ins, health and InBody; run analysis; set location; write the weekly reflection. **Not:** delete anything, change goals or the weight target, comment, correct nutrition, log visits |
 | Health ingest key | — | **Only** `POST /api/health/ingest`. Meant for a phone automation |
 
-An agent working for the owner uses the owner key. Check which role a key has:
+An AI agent should use the **agent key** when the owner has issued one: what
+it logs is attributed to it (`created_by: "agent"`), shown with an "Agent"
+badge, and every write it makes is in the audit log, so the owner can see and
+undo it. A forbidden write answers `403` with `code: "agent_forbidden"` and
+the reason. Without an agent key, use the owner key. Tag the writes of one
+run with `X-Agent-Run: <run id>` so they can be found together.
 
 ```http
-GET /api/meals/whoami          → { "role": "owner" }
+GET /api/meals/whoami          → { "role": "owner", "actor": "agent" }
 ```
 
 Never put a key in a URL, a log or a message to anyone else.
@@ -109,8 +115,10 @@ limit the range.
 
 1. **Morning:** `GET /api/goals` to know today's targets. Optionally read
    yesterday's `GET /api/reports/week` → `days[]` to recap.
-2. **Each meal:** the owner sends a photo. `POST /api/meals` with the photo,
-   `eaten_at`, `meal_type` and any notes. Ask one short question for context
+2. **Each meal:** the owner sends a photo, or just describes it. `POST /api/meals` with the photo (if any),
+   `eaten_at`, `meal_type` and any notes. Without a photo, put what was eaten in `user_notes`
+   ("two eggs, white cheese, tea, one açma"): `/analyze` then estimates from the text,
+   marked `source: "text"`, `confidence: "low"`. A rough estimate beats a missing day. Ask one short question for context
    (hunger before 1-5, fullness after 1-5, where) and send those fields with
    it. Then `POST /api/meals/:id/analyze` to get calories, macros and
    nutrients, and tell the owner where they stand against the goals
@@ -120,11 +128,17 @@ limit the range.
 4. **Water:** `POST /api/water` whenever the owner mentions drinking.
 5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
    alcohol) and `PUT /api/checkins/<today>`.
-6. **Daily, any time:** `GET /api/inbox?unread=1` — relay new comments,
-   notes, nutrition corrections and goal changes from the dietitian, then
-   `POST /api/inbox/read`. Also glance at `GET /api/meals/analysis-status`:
-   if `failing` > 0, tell the owner (analyses retry automatically).
-7. **Once a week:** ask for the reflection on the last 7 days and
+6. **React instead of polling everything:** poll `GET /api/events?since=<cursor>`
+   every few minutes and act on what changed (a dietitian comment, a goal
+   change, an analysis that failed, a missing check-in at 21:00). See
+   [Agent tools](/llms/agent.md). The inbox (`GET /api/inbox?unread=1`, then
+   `POST /api/inbox/read`) is the human-readable version; the agent key has
+   its own read cursor, so reading it doesn't clear the owner's badge.
+7. **Once a day:** `GET /api/status` — one list of what's silently missing
+   (failed analyses, health sync stopped, no weigh-in for 7+ days, no water
+   or check-ins logged, meals without a time zone). Tell the owner in plain
+   words; don't treat missing data as zero.
+8. **Once a week:** ask for the reflection on the last 7 days and
    `PUT /api/reports/week/reflection`. Read the dietitian's feedback in
    `GET /api/reports/week` → `review.dietitian_note` and help the owner act
    on it.

@@ -1,4 +1,6 @@
 export type Role = "owner" | "dietitian";
+/** Who made a request: the agent key acts with owner permissions minus a deny list. */
+export type Actor = Role | "agent";
 
 export interface Env {
   DB: D1Database;
@@ -6,6 +8,8 @@ export interface Env {
   AI: Ai;
   OWNER_ACCESS_KEY: string;
   DIETITIAN_ACCESS_KEY: string;
+  /** Optional key for an AI agent: owner reads, scoped writes, audited. */
+  AGENT_ACCESS_KEY?: string;
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -42,6 +46,8 @@ export interface MealEntry {
   /** IANA zone and city the meal was logged in (eaten_at itself is UTC). */
   tz: string | null;
   city: string | null;
+  /** owner | dietitian | agent; null for meals logged before 0.24. */
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }

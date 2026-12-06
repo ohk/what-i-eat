@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
 import {
   deleteMealPhotosFromR2,
   getMeal,
@@ -37,7 +38,7 @@ meals.use("*", async (c, next) => {
   await next();
 });
 
-meals.get("/whoami", (c) => c.json({ role: c.get("role") }));
+meals.get("/whoami", (c) => c.json({ role: c.get("role"), actor: actorOf(c) }));
 
 meals.get("/", async (c) => {
   const data = await listMeals(c.env.DB, {
@@ -133,8 +134,8 @@ meals.post("/", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO meal_entries (id, eaten_at, meal_type, user_notes, dietitian_notes,
-       hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       mealId,
@@ -149,6 +150,7 @@ meals.post("/", async (c) => {
       context.skipped ?? 0,
       place?.tz ?? null,
       place?.city ?? null,
+      actorOf(c),
       now,
       now,
     )
@@ -177,6 +179,11 @@ meals.post("/", async (c) => {
   }
 
   const meal = await getMeal(c.env.DB, mealId);
+  await emitEvent(c.env, "meal.created", {
+    actor: actorOf(c),
+    meal_id: mealId,
+    data: { meal_type: mealType, eaten_at: eatenAt, photos: meal?.photos.length ?? 0 },
+  });
   return c.json(meal, 201);
 });
 
@@ -283,6 +290,11 @@ meals.patch("/:id", async (c) => {
   }
 
   const meal = await getMeal(c.env.DB, mealId);
+  await emitEvent(c.env, "meal.updated", {
+    actor: actorOf(c),
+    meal_id: mealId,
+    data: { fields: Object.keys(body).filter((k) => body[k] !== undefined) },
+  });
   return c.json(meal);
 });
 
@@ -301,6 +313,11 @@ meals.delete("/:id", async (c) => {
   await c.env.DB.prepare("DELETE FROM meal_entries WHERE id = ?")
     .bind(mealId)
     .run();
+  await emitEvent(c.env, "meal.deleted", {
+    actor: actorOf(c),
+    meal_id: mealId,
+    data: { meal_type: existing.meal_type, eaten_at: existing.eaten_at, created_by: existing.created_by },
+  });
 
   return c.json({ ok: true });
 });
@@ -339,6 +356,13 @@ meals.post("/:id/photos", async (c) => {
       .bind(photoId, mealId, r2Key, takenAt, order++)
       .run();
   }
+  // A text-only estimate is superseded once photos exist: re-analyze from them.
+  await c.env.DB.prepare(
+    `UPDATE meal_entries SET ai_analysis = NULL, ai_analyzed_at = NULL, ai_attempts = 0, ai_error = NULL, ai_error_code = NULL
+     WHERE id = ? AND json_extract(ai_analysis, '$.source') = 'text'`,
+  )
+    .bind(mealId)
+    .run();
 
   const meal = await getMeal(c.env.DB, mealId);
   return c.json(meal, 201);
@@ -377,6 +401,12 @@ meals.post("/:id/comments", async (c) => {
     .bind(id, mealId, authorRole, text, now)
     .run();
 
+  await emitEvent(c.env, "comment.added", {
+    actor: actorOf(c),
+    meal_id: mealId,
+    ref_id: id,
+    data: { author_role: authorRole, body: text.slice(0, 500), meal_type: existing.meal_type },
+  });
   const to = otherRole(authorRole);
   if (to) {
     c.executionCtx.waitUntil(
@@ -467,6 +497,7 @@ meals.post("/:id/nutrition", async (c) => {
   await c.env.DB.prepare("UPDATE meal_entries SET nutrition_override = ?, updated_at = ? WHERE id = ?")
     .bind(JSON.stringify(out), out.at, mealId)
     .run();
+  await emitEvent(c.env, "meal.nutrition_corrected", { actor: actorOf(c), meal_id: mealId, data: out });
   const to = otherRole(role);
   if (to) {
     c.executionCtx.waitUntil(

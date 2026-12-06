@@ -2,11 +2,15 @@
 
 ## Export
 
-- `GET /api/export` → everything as one JSON document (meals with analysis,
-  photos metadata, InBody, water, comments, and so on). Use for backups or
+- `GET /api/export` → everything as one JSON document: meals (with analysis
+  and photo metadata), InBody, water, comments, daily check-ins, health
+  metrics, workouts, goals, goal history, visits, weekly reviews (notes,
+  summaries, reflections), location history and settings. Use for backups or
   long-range analysis.
 - `GET /api/export?format=csv&table=meals` → one table as CSV. `table`:
-  `meals`, `photos`, `inbody`, `water`, `comments`.
+  `meals`, `photos`, `inbody`, `water`, `comments`, `checkins`, `health`,
+  `workouts`, `goals`, `goal_changes`, `visits`, `weekly_reviews`,
+  `locations`, `settings`.
 
 ## Travel history
 
@@ -15,7 +19,7 @@
 
 ## Who am I
 
-`GET /api/meals/whoami` → `{ "role": "owner" | "dietitian" }`.
+`GET /api/meals/whoami` → `{ "role": "owner" | "dietitian", "actor": "owner" | "dietitian" | "agent" }`.
 
 ## Analytics
 

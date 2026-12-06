@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import { notifyRole } from "../lib/reminders";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
+import { generateAndStoreSummary } from "../lib/daily-jobs";
 import { getLatestInBodyBefore } from "../lib/inbody-db";
 import {
   buildTrends,
   buildWeekReview,
-  generateAiSummary,
 } from "../lib/week-review";
 import {
   isDateString,
@@ -239,6 +240,7 @@ reports.put("/week/note", async (c) => {
   )
     .bind(weekStart, note, now)
     .run();
+  await emitEvent(c.env, "week.note", { actor: "dietitian", ref_id: weekStart, data: { week_start: weekStart, note } });
   if (note) {
     c.executionCtx.waitUntil(
       notifyRole(c.env, "owner", { title: "New note from your dietitian", body: note.slice(0, 160), url: "/review" }),
@@ -254,28 +256,9 @@ reports.post("/week/summary", async (c) => {
     tz?: string;
   };
   const { weekStart, tz } = await resolveWeek(c.env, body.start, body.tz, c.req.header("X-Timezone"));
-  const review = await buildWeekReview(c.env, weekStart, tz);
-  if (review.summary.meals_total === 0) {
-    return c.json({ error: "No meals logged in these 7 days" }, 400);
-  }
-  try {
-    const summary = await generateAiSummary(c.env, review);
-    const now = new Date().toISOString();
-    await c.env.DB.prepare(
-      `INSERT INTO weekly_reviews (week_start, ai_summary, ai_summary_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT (week_start) DO UPDATE SET ai_summary = excluded.ai_summary,
-         ai_summary_at = excluded.ai_summary_at`,
-    )
-      .bind(weekStart, JSON.stringify(summary), now)
-      .run();
-    return c.json({ ai_summary: summary, ai_summary_at: now });
-  } catch (e) {
-    return c.json(
-      { error: e instanceof Error ? e.message : "Summary generation failed" },
-      502,
-    );
-  }
+  const result = await generateAndStoreSummary(c.env, weekStart, tz, actorOf(c));
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  return c.json(result);
 });
 
 /**
@@ -320,6 +303,7 @@ reports.put("/week/reflection", async (c) => {
   )
     .bind(weekStart, JSON.stringify(reflection), now)
     .run();
+  await emitEvent(c.env, "week.reflection", { actor: actorOf(c), ref_id: weekStart, data: { week_start: weekStart, ...reflection } });
   c.executionCtx.waitUntil(
     notifyRole(c.env, "dietitian", {
       title: "Client posted their weekly reflection",

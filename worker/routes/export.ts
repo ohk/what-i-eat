@@ -33,7 +33,7 @@ async function all<T = Record<string, unknown>>(
 async function collectMeals(db: D1Database) {
   const meals = await all(
     db,
-    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error_code, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error_code, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_by, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
   );
   const photos = await all<{ id: string; meal_entry_id: string }>(
     db,
@@ -72,15 +72,40 @@ function toCsv(rows: Record<string, unknown>[]): string {
 
 const CSV_TABLES: Record<string, string> = {
   meals:
-    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error_code, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
+    "SELECT id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error_code, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_by, created_at, updated_at FROM meal_entries ORDER BY eaten_at DESC",
   photos:
     "SELECT id, meal_entry_id, r2_key, photo_taken_at, display_order FROM meal_photos ORDER BY meal_entry_id, display_order ASC",
   inbody:
     "SELECT * FROM inbody_results ORDER BY measured_at DESC",
   water:
-    "SELECT id, logged_at, amount_ml, created_at FROM water_entries ORDER BY logged_at DESC",
+    "SELECT id, logged_at, amount_ml, tz, city, created_by, created_at FROM water_entries ORDER BY logged_at DESC",
   comments:
     "SELECT id, meal_entry_id, author_role, body, created_at FROM meal_comments ORDER BY created_at ASC",
+  checkins: "SELECT * FROM daily_checkins ORDER BY date DESC",
+  health: "SELECT metric, date, value, unit, source, created_at, updated_at FROM health_metrics ORDER BY date DESC, metric",
+  workouts: "SELECT * FROM health_workouts ORDER BY started_at DESC",
+  goals: "SELECT * FROM goals ORDER BY key",
+  goal_changes: "SELECT * FROM goal_changes ORDER BY changed_at DESC",
+  visits: "SELECT * FROM visits ORDER BY visited_at DESC",
+  weekly_reviews: "SELECT * FROM weekly_reviews ORDER BY week_start DESC",
+  locations: "SELECT * FROM locations ORDER BY started_at DESC",
+  settings: "SELECT key, value, updated_at, updated_by FROM settings WHERE key NOT LIKE 'cron:%' ORDER BY key",
+};
+
+/** Tables in the full JSON backup besides meals (which embed their photos). */
+const JSON_TABLES: Record<string, keyof typeof CSV_TABLES> = {
+  inbody_results: "inbody",
+  water_entries: "water",
+  meal_comments: "comments",
+  daily_checkins: "checkins",
+  health_metrics: "health",
+  health_workouts: "workouts",
+  goals: "goals",
+  goal_changes: "goal_changes",
+  visits: "visits",
+  weekly_reviews: "weekly_reviews",
+  locations: "locations",
+  settings: "settings",
 };
 
 exportRoute.get("/", async (c) => {
@@ -105,20 +130,17 @@ exportRoute.get("/", async (c) => {
     });
   }
 
-  const [meals, inbody, water, comments] = await Promise.all([
+  const names = Object.keys(JSON_TABLES);
+  const [meals, ...tables] = await Promise.all([
     collectMeals(c.env.DB),
-    all(c.env.DB, CSV_TABLES.inbody),
-    all(c.env.DB, CSV_TABLES.water),
-    all(c.env.DB, CSV_TABLES.comments),
+    ...names.map((n) => all(c.env.DB, CSV_TABLES[JSON_TABLES[n]])),
   ]);
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     exported_at: new Date().toISOString(),
     meals,
-    inbody_results: inbody,
-    water_entries: water,
-    meal_comments: comments,
   };
+  names.forEach((n, i) => (payload[n] = tables[i]));
 
   return new Response(JSON.stringify(payload, null, 2), {
     headers: {

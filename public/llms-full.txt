@@ -2,19 +2,20 @@
 
 > Private food and health tracker for one person (the owner) and their dietitian. The owner logs meals (photos plus notes), water, daily check-ins and phone health data through a JSON/multipart HTTP API, usually via an AI agent. The dietitian reviews the week in the web UI and sets the goals the agent coaches toward.
 
-Everything lives under `/api` on this same origin. Every request needs an access key: `X-Access-Key: <key>` or `Authorization: Bearer <key>`. There is no sign-up, OAuth or public data. Keys are issued by the owner. Use the owner key for an agent acting for the owner.
+Everything lives under `/api` on this same origin. Every request needs an access key: `X-Access-Key: <key>` or `Authorization: Bearer <key>`. There is no sign-up, OAuth or public data. Keys are issued by the owner. An agent uses the agent key if the owner issued one (attributed and audited), else the owner key.
 
 All timestamps are UTC (ISO 8601). Each record also stores the time zone and city it was logged in, because the owner travels, and day-based views convert to the viewer's zone. Before acting, read [Getting started](/llms/getting-started.md): roles, time rules, travel, errors and a suggested daily routine. The pages below are plain Markdown. [llms-full.txt](/llms-full.txt) has all of them in one file.
 
 ## Docs
 
 - [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
-- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (photo or text-only, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
 - [Water](/llms/water.md): log and read water intake
 - [Goals and check-ins](/llms/goals-checkins.md): the dietitian's targets to coach toward, and the daily wellbeing check-in
 - [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
 - [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
 - [Body composition (InBody)](/llms/inbody.md): InBody scans and the AI scan extraction
+- [Agent tools](/llms/agent.md): event feed (`GET /api/events?since=`), audit log, data health (`GET /api/status`), energy balance and projected date for the target weight (`GET /api/energy`)
 - [Visits and inbox](/llms/visits.md): the dietitian's visit log (weigh-in, scan, notes) and the unread inbox of comments, notes, corrections and goal changes
 
 ## Optional
@@ -45,12 +46,18 @@ Authorization: Bearer <key>
 | --- | --- | --- |
 | Owner key | `owner` | Everything: log, edit and delete meals, water, check-ins, health data and InBody; set goals; write the weekly reflection |
 | Dietitian key | `dietitian` | Read everything; write dietitian notes on meals, weekly feedback and comments; set goals |
+| Agent key | `owner` (actor `agent`) | Read everything; log meals, water, check-ins, health and InBody; run analysis; set location; write the weekly reflection. **Not:** delete anything, change goals or the weight target, comment, correct nutrition, log visits |
 | Health ingest key | — | **Only** `POST /api/health/ingest`. Meant for a phone automation |
 
-An agent working for the owner uses the owner key. Check which role a key has:
+An AI agent should use the **agent key** when the owner has issued one: what
+it logs is attributed to it (`created_by: "agent"`), shown with an "Agent"
+badge, and every write it makes is in the audit log, so the owner can see and
+undo it. A forbidden write answers `403` with `code: "agent_forbidden"` and
+the reason. Without an agent key, use the owner key. Tag the writes of one
+run with `X-Agent-Run: <run id>` so they can be found together.
 
 ```http
-GET /api/meals/whoami          → { "role": "owner" }
+GET /api/meals/whoami          → { "role": "owner", "actor": "agent" }
 ```
 
 Never put a key in a URL, a log or a message to anyone else.
@@ -136,8 +143,10 @@ limit the range.
 
 1. **Morning:** `GET /api/goals` to know today's targets. Optionally read
    yesterday's `GET /api/reports/week` → `days[]` to recap.
-2. **Each meal:** the owner sends a photo. `POST /api/meals` with the photo,
-   `eaten_at`, `meal_type` and any notes. Ask one short question for context
+2. **Each meal:** the owner sends a photo, or just describes it. `POST /api/meals` with the photo (if any),
+   `eaten_at`, `meal_type` and any notes. Without a photo, put what was eaten in `user_notes`
+   ("two eggs, white cheese, tea, one açma"): `/analyze` then estimates from the text,
+   marked `source: "text"`, `confidence: "low"`. A rough estimate beats a missing day. Ask one short question for context
    (hunger before 1-5, fullness after 1-5, where) and send those fields with
    it. Then `POST /api/meals/:id/analyze` to get calories, macros and
    nutrients, and tell the owner where they stand against the goals
@@ -147,11 +156,17 @@ limit the range.
 4. **Water:** `POST /api/water` whenever the owner mentions drinking.
 5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
    alcohol) and `PUT /api/checkins/<today>`.
-6. **Daily, any time:** `GET /api/inbox?unread=1` — relay new comments,
-   notes, nutrition corrections and goal changes from the dietitian, then
-   `POST /api/inbox/read`. Also glance at `GET /api/meals/analysis-status`:
-   if `failing` > 0, tell the owner (analyses retry automatically).
-7. **Once a week:** ask for the reflection on the last 7 days and
+6. **React instead of polling everything:** poll `GET /api/events?since=<cursor>`
+   every few minutes and act on what changed (a dietitian comment, a goal
+   change, an analysis that failed, a missing check-in at 21:00). See
+   [Agent tools](/llms/agent.md). The inbox (`GET /api/inbox?unread=1`, then
+   `POST /api/inbox/read`) is the human-readable version; the agent key has
+   its own read cursor, so reading it doesn't clear the owner's badge.
+7. **Once a day:** `GET /api/status` — one list of what's silently missing
+   (failed analyses, health sync stopped, no weigh-in for 7+ days, no water
+   or check-ins logged, meals without a time zone). Tell the owner in plain
+   words; don't treat missing data as zero.
+8. **Once a week:** ask for the reflection on the last 7 days and
    `PUT /api/reports/week/reflection`. Read the dietitian's feedback in
    `GET /api/reports/week` → `review.dietitian_note` and help the owner act
    on it.
@@ -214,14 +229,31 @@ Returns `201` with the meal (shape below). Then analyze it.
 No body. Reads the meal's photos and `user_notes` and stores an estimate.
 Takes 5-20 s. Returns the updated meal.
 
-On failure the answer is `422` (or `400` for a meal without usable photos):
+**No photo?** If the meal has no photos but `user_notes` describes it, the
+estimate is made from the text: `ai_analysis.source` is `"text"` and
+`confidence` is always `"low"`. The hourly job does this on its own for
+photo-less meals with a description (30 min after logging, in case photos
+are still coming). Adding photos later discards the text estimate and
+re-analyzes from the photos.
+
+Every estimate (0.24+) also carries:
+
+- `portions`: `[{ "item": "pilav", "grams": 180 }, …]` — the assumed eaten
+  grams per item; the macros follow from these. This is what to correct when
+  the total is off ("the pilav was ~300 g").
+- `assumptions`: one sentence on the portion assumption.
+- `confidence`: `low` / `medium` / `high`. Low = unclear portion or dish
+  (shared pots, stews, partly hidden food). Say so when reporting the numbers.
+- `source`: `photo` or `text`.
+
+On failure the answer is `422` (or `400` for a meal with nothing to analyze):
 
 ```json
 { "error": "Model @cf/… is unavailable: …", "code": "model_unavailable",
   "retryable": true, "attempts": 2, "model": "@cf/google/gemma-4-26b-a4b-it" }
 ```
 
-`code` is one of `no_photos`, `photos_missing`, `unsupported_image` (HEIC
+`code` is one of `no_photos` (no photos and no description), `photos_missing`, `unsupported_image` (HEIC
 only; upload a JPEG), `model_license`, `model_unavailable`, `rate_limited`,
 `timeout`, `empty_response`, `unparseable_response`, `unknown`. The error is
 also stored on the meal (`ai_error`, `ai_error_code`, `ai_attempts`,
@@ -318,6 +350,7 @@ Only correct numbers the owner or dietitian actually gave you; don't
   "hunger_before": 4, "fullness_after": null, "location": "work",
   "mood": null, "portion_pct": null, "skipped": 0,
   "tz": "America/Los_Angeles", "city": "Los Angeles",
+  "created_by": "agent",
   "created_at": "…", "updated_at": "…",
   "photos": [
     { "id": "uuid", "meal_entry_id": "uuid", "photo_taken_at": "…",
@@ -599,6 +632,12 @@ ones in the same request are still saved. Max 5000 records per request.
   e.g. `{ "date": "2026-12-05", "steps": 8421, "sleep_hours": 7.2, … }`
   (only the metrics that have data)
 - `GET /api/health/workouts?from=…&to=…`
+- `GET /api/health/status` → is the automation working? `ingest_key_configured`,
+  `last_ingest_at`, `syncing` (anything received in the last 2 days), and per
+  metric `last_date`, `last_received_at`, `days_since`, `sources`, `stale`;
+  plus `weight` (`last_date`, `days_since`, `stale` after 7 days, counting
+  visit weigh-ins and InBody scans). Check this instead of guessing from an
+  empty `/daily`.
 - `DELETE /api/health/metrics?metric=steps&date=YYYY-MM-DD[&source=…]` (owner)
 
 ## iPhone: Shortcuts automation
@@ -664,10 +703,10 @@ Top level:
 | `days[]` | 7 or 8 days, oldest first (below) |
 | `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, `no_data` (complete days with no input to judge), average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
 | `attention[]` | rule-based flags for the dietitian (below) |
-| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed` and more |
+| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml` (only days with water logged; `water_days_logged` says how many), `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed`, `avg_energy_balance_kcal`, `kcal_cap` and more |
 | `previous` | the previous 7 days' `summary` and `body`, for comparisons |
 | `top_items` | most eaten foods `[{ name, count }]` |
-| `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
+| `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody, `last_weight` (`date`, `kg`, `source`) and `weight_age_days` |
 | `review` | `dietitian_note` (the dietitian's latest feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
 
 Each `days[]` entry:
@@ -682,9 +721,14 @@ Each `days[]` entry:
   `comment_count`. Nutrition is `null` until the meal is analyzed
   (`analyzed: false`). `nutrition_source` is `ai`, `dietitian` or `owner`
   (hand-corrected); corrected meals also carry `ai_estimate` (the AI's
-  numbers) and `override_note`.
+  numbers) and `override_note`. `estimate_source` (`photo`/`text`),
+  `confidence`, `portions` (assumed grams per item) and `assumptions` come
+  from the AI estimate; `created_by` is `owner`, `dietitian` or `agent`.
 - `totals` (`kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`,
-  `sodium_mg`), `water_ml`, `veg_meals`, `first_meal` and `last_meal` (clock
+  `sodium_mg`), `intake_complete` (at least the meals-logged target, all
+  analyzed; when `false`, `totals.kcal` is a floor, not a full day — the UI
+  shows it as "≥ 1,200"), `water_ml` (**`null` = nothing logged**, not 0 ml),
+  `veg_meals`, `first_meal` and `last_meal` (clock
   where eaten), `eating_window_h`, `late_meals`
 - `health` (steps, sleep, energy… for that day), `workouts[]`, `checkin`
 - `goals`: `{ "<goal key>": { "value": 96, "met": false } }`. `met` is
@@ -704,6 +748,22 @@ without input (no health sync, no analysis, nothing logged) are counted in
 `no_data` and left out. Report "39% of the 18 goal-days that could be judged;
 45 had no data" rather than "39%". When meals were logged but none analyzed,
 a `high` logging flag says so.
+
+**Missing is not zero, everywhere.** A day with no water entries has
+`water_ml: null`, is left out of `avg_water_ml` and the water goal, and gets
+a logging flag ("No water logged on Tue, Fri") instead of a hydration flag.
+The same goes for check-ins ("No check-in on …"), phone health data ("No
+phone health data synced") and weight ("No weigh-in for 9 days", after 7 days
+without a reading from the phone, a visit or an InBody scan).
+
+**Calorie cap while the goal is off.** `summary.kcal_cap` =
+`{ target, enabled, days_over, days_judged }` is filled even when `kcal_max`
+is disabled, so the daily estimate can be read against the reference cap.
+
+**The AI summary refreshes itself** every morning at 05:00 in the owner's
+zone (when anything was logged), so `review.ai_summary` is ready when the
+dietitian opens the review; `POST /api/reports/week/summary` still
+regenerates on demand.
 
 `severity`: `high`, `medium`, `info`. `category`: `logging`, `timing`,
 `nutrition`, `hydration`, `activity`, `sleep`, `wellbeing`, `body`.
@@ -801,6 +861,111 @@ For a quick weight from a home scale, use
 
 ---
 
+<!-- /llms/agent.md -->
+
+# Agent tools: events, audit, data health, energy balance
+
+Endpoints that exist because an AI agent is a first-class user. All need a
+key (owner, dietitian or agent) unless noted.
+
+## Event feed: `GET /api/events?since=<cursor>&types=&limit=100`
+
+An append-only feed, so the agent reacts in minutes instead of re-reading
+everything on a schedule.
+
+```json
+{ "events": [
+    { "seq": 41, "type": "comment.added", "at": "2026-12-06T11:02:13.000Z",
+      "actor": "dietitian", "meal_id": "uuid", "ref_id": "comment uuid",
+      "data": { "author_role": "dietitian", "body": "Great protein here!", "meal_type": "Lunch" } }
+  ],
+  "cursor": 41, "has_more": false }
+```
+
+- First call: omit `since` to get the latest events and a `cursor`. Store the
+  cursor; next time send `since=<cursor>` to get only newer events (oldest
+  first). When `has_more` is true, call again right away.
+- `types=comment.added,goal.changed` filters. `limit` ≤ 500.
+- Each event carries the ids to fetch the rest (`GET /api/meals/:id`, …).
+- Events are kept 180 days.
+
+| type | when | `data` |
+| --- | --- | --- |
+| `meal.created` / `meal.updated` / `meal.deleted` | a meal was logged, edited, removed | `meal_type`, `eaten_at`, … |
+| `meal.analyzed` | an estimate was stored | `kcal`, `protein_g`, `source`, `confidence` |
+| `meal.analysis_failed` | an analysis attempt failed | `code`, `error`, `retryable`, `attempts` |
+| `meal.nutrition_corrected` | dietitian/owner corrected the numbers | the correction |
+| `comment.added` | a meal comment | `author_role`, `body` |
+| `water.logged` | water entry | `amount_ml`, `logged_at` |
+| `checkin.saved` | daily check-in written | `date`, `fields` |
+| `checkin.missing` | 21:00 owner-local and no check-in today | `date` |
+| `goal.changed` | a goal target or on/off changed | `reason`, `keys` |
+| `weight_target.changed` | target weight set or cleared | `target_weight_kg`, `reason` |
+| `inbody.added` | an InBody scan | weight, muscle, fat % |
+| `visit.added` | the dietitian logged a visit | `date`, `weight_kg`, `next_steps` |
+| `week.note` / `week.reflection` | dietitian's weekly note / owner's reflection | the text |
+| `week.summary_ready` | AI week summary generated (05:00 daily or on demand) | `week_start`, `headline` |
+| `attention.raised` | 05:00 daily: each high/medium week-review flag | `severity`, `category`, `title`, `detail`, `dates`, `meal_ids` |
+
+`actor` is `owner`, `dietitian`, `agent` or `system` (cron, analysis).
+
+## Audit log: `GET /api/audit?actor=agent&limit=100` (owner, dietitian)
+
+Every write request (POST/PUT/PATCH/DELETE), newest first:
+`{ at, actor, method, path, status, run_id, ref_id }`. `run_id` is the
+`X-Agent-Run` header. The agent key can't read it. To undo an agent's meal,
+the owner deletes it (meals carry `created_by: "agent"`).
+
+## Data health: `GET /api/status`
+
+```json
+{ "ok": false,
+  "problems": [
+    "HEALTH_INGEST_KEY is not set: phone automations can't send health data",
+    "No weigh-in for 11 days",
+    "No water logged on 5 of the last 7 days"
+  ],
+  "analysis": { "unanalyzed": 0, "failing": 0, … },
+  "health": { "ingest_key_configured": false, "last_ingest_at": null, "metrics": […], "weight": {…} },
+  "location": { "current": {…}, "home_tz": "America/Los_Angeles", "meals_without_tz": 0 },
+  "logging_last_7_days": { "no_meals": [], "no_water": [...], "no_checkin": [...] },
+  "push_subscriptions": { "owner": 1 },
+  "agent_key_configured": true }
+```
+
+Read it once a day and tell the owner about each problem in plain words.
+The same list is in the web app under Settings → Data health.
+`GET /api/status/health` (= `GET /api/health/status`) is the health part only.
+
+## Energy balance and trajectory: `GET /api/energy?days=28`
+
+One server-computed number so the owner, dietitian and agent don't each do
+their own maths.
+
+- `days[]` (oldest first, ending yesterday): `intake_kcal` (analyzed or
+  corrected meals), `intake_complete`, `expenditure_kcal` (resting + active
+  energy from the phone), `balance_kcal` (intake − expenditure; negative =
+  deficit), `weight_kg`.
+- `avg_7d`, `avg_28d`: `avg_balance_kcal`, `avg_intake_kcal`,
+  `avg_expenditure_kcal` over `days_used` — only days with **complete**
+  logging and phone energy data. `logged_only_days` counts partly logged
+  days left out (their intake is a floor, so they'd fake a deficit).
+- `weight`: `current_kg`, `current_date`, `target_kg`, `to_go_kg`,
+  `trend_kg_per_week` (least-squares over weigh-ins in the last 56 days, all
+  sources), `weigh_ins_used`.
+- `projection`: `by_weight_trend` (date at the measured trend — the one to
+  trust), `by_energy_balance` (date at the 28-day balance, 7,700 kcal/kg),
+  `kg_per_week_from_balance`. `null` when not moving toward the target or
+  further than 3 years out.
+
+`PUT /api/energy/target { "target_weight_kg": 95, "reason": "…" }` (owner or
+dietitian; `null` clears). The agent key can't set it.
+
+Quote the numbers as estimates: intake comes from photo/text estimates.
+When `days_used` is small, say so instead of projecting.
+
+---
+
 <!-- /llms/visits.md -->
 
 # Dietitian visits and the inbox
@@ -862,11 +1027,15 @@ push notifications for these to devices that turned on notifications.
 
 ## Export
 
-- `GET /api/export` → everything as one JSON document (meals with analysis,
-  photos metadata, InBody, water, comments, and so on). Use for backups or
+- `GET /api/export` → everything as one JSON document: meals (with analysis
+  and photo metadata), InBody, water, comments, daily check-ins, health
+  metrics, workouts, goals, goal history, visits, weekly reviews (notes,
+  summaries, reflections), location history and settings. Use for backups or
   long-range analysis.
 - `GET /api/export?format=csv&table=meals` → one table as CSV. `table`:
-  `meals`, `photos`, `inbody`, `water`, `comments`.
+  `meals`, `photos`, `inbody`, `water`, `comments`, `checkins`, `health`,
+  `workouts`, `goals`, `goal_changes`, `visits`, `weekly_reviews`,
+  `locations`, `settings`.
 
 ## Travel history
 
@@ -875,7 +1044,7 @@ push notifications for these to devices that turned on notifications.
 
 ## Who am I
 
-`GET /api/meals/whoami` → `{ "role": "owner" | "dietitian" }`.
+`GET /api/meals/whoami` → `{ "role": "owner" | "dietitian", "actor": "owner" | "dietitian" | "agent" }`.
 
 ## Analytics
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { AuthPhoto } from "@/components/AuthPhoto";
+import { MealContextChips } from "@/components/MealContextChips";
 import { MealTypePicker } from "@/components/MealTypePicker";
 import { PhotoViewer, type PhotoViewerItem } from "@/components/PhotoViewer";
 import {
@@ -33,6 +34,7 @@ import {
   getMeal,
   getRole,
   updateMeal,
+  type MealContextInput,
   updatePhoto,
 } from "@/lib/api";
 import { readPhotoExifTakenAt } from "@/lib/exif";
@@ -62,6 +64,7 @@ export function MealFormPage() {
   const [dateFromPhoto, setDateFromPhoto] = useState(false);
   const [mealType, setMealType] = useState("Breakfast");
   const [userNotes, setUserNotes] = useState("");
+  const [context, setContext] = useState<MealContextInput>({});
   const [existingPhotos, setExistingPhotos] = useState<
     { id: string; takenAt: string; rotation: number }[]
   >([]);
@@ -88,6 +91,12 @@ export function MealFormPage() {
         setTime(format(eaten, "HH:mm"));
         setMealType(meal.meal_type);
         setUserNotes(meal.user_notes ?? "");
+        setContext({
+          hunger_before: meal.hunger_before ?? null,
+          fullness_after: meal.fullness_after ?? null,
+          location: meal.location ?? null,
+          portion_pct: meal.portion_pct ?? null,
+        });
         setExistingPhotos(
           meal.photos.map((p) => ({
             id: p.id,
@@ -218,6 +227,7 @@ export function MealFormPage() {
           eaten_at: buildEatenAt(),
           meal_type: mealType.trim(),
           user_notes: userNotes || null,
+          ...context,
         });
         if (pendingPhotos.length) {
           const form = new FormData();
@@ -238,6 +248,9 @@ export function MealFormPage() {
         if (tz) form.append("tz", tz);
         form.append("meal_type", mealType.trim());
         form.append("user_notes", userNotes);
+        for (const [k, v] of Object.entries(context)) {
+          if (v != null) form.append(k, String(v));
+        }
         for (const p of pendingPhotos) {
           form.append("photos", p.file);
           form.append("photo_taken_at", p.takenAt);
@@ -247,7 +260,8 @@ export function MealFormPage() {
         hasPhotosToAnalyze = created.photos.length > 0;
       }
 
-      if (hasPhotosToAnalyze) {
+      // No photo but a description: the server estimates from the text (low confidence).
+      if (hasPhotosToAnalyze || (!isEdit && userNotes.trim().length >= 3)) {
         setAnalyzing(true);
         try {
           await analyzeMeal(mealId);
@@ -404,6 +418,12 @@ export function MealFormPage() {
                 placeholder="What did you eat? Note anything you skipped or left on the plate."
                 className="min-h-[100px] resize-none rounded-xl border-0 bg-muted"
               />
+            </div>
+          </InsetSection>
+
+          <InsetSection label="How it went (optional)">
+            <div className="p-4">
+              <MealContextChips value={context} onChange={setContext} />
             </div>
           </InsetSection>
 

@@ -337,6 +337,26 @@ export function MealDetailDialog({
                     {meal.ultra_processed && <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-800">Ultra-processed</span>}
                     {meal.veg_rich && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-900">Veg-rich</span>}
                     {meal.photos.length > 1 && <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{meal.photos.length} photos — swipe</span>}
+                    {meal.estimate_source === "text" && (
+                      <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-xs font-medium text-violet-900" title="No photo: estimated from the description">
+                        From text
+                      </span>
+                    )}
+                    {meal.confidence && meal.nutrition_source === "ai" && (
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-xs font-medium",
+                          meal.confidence === "low" ? "bg-amber-500/15 text-amber-900" : "bg-muted text-foreground/80",
+                        )}
+                      >
+                        {meal.confidence} confidence
+                      </span>
+                    )}
+                    {meal.created_by === "agent" && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs" title="Logged by the AI agent">
+                        Logged by agent
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -400,14 +420,27 @@ export function MealDetailDialog({
 
               {meal.plate && <PlateBar plate={meal.plate} />}
 
-              {meal.items.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {meal.items.map((item, i) => (
-                    <span key={i} className="rounded-full border border-border px-2 py-0.5 text-xs">
-                      {item}
-                    </span>
-                  ))}
+              {(meal.portions?.length ?? 0) > 0 ? (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap gap-1.5">
+                    {meal.portions!.map((p, i) => (
+                      <span key={i} className="rounded-full border border-border px-2 py-0.5 text-xs">
+                        {p.item} <span className="tabular-nums text-muted-foreground">~{p.grams} g</span>
+                      </span>
+                    ))}
+                  </div>
+                  {meal.assumptions && <p className="text-xs text-muted-foreground">Assumed: {meal.assumptions}</p>}
                 </div>
+              ) : (
+                meal.items.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {meal.items.map((item, i) => (
+                      <span key={i} className="rounded-full border border-border px-2 py-0.5 text-xs">
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                )
               )}
 
               {meal.recommendations.length > 0 && (

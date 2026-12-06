@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
 import { addDays, isDateString, localDate, parseInstant } from "../lib/tz";
 import { parsePlaceInput, resolvePlace, viewerTimeZone } from "../lib/location";
 
@@ -111,10 +112,11 @@ water.post("/", async (c) => {
   const place = await resolvePlace(c.env, placeInput, loggedAt);
 
   await c.env.DB.prepare(
-    "INSERT INTO water_entries (id, logged_at, amount_ml, tz, city, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO water_entries (id, logged_at, amount_ml, tz, city, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, loggedAt, Math.round(amount), place?.tz ?? null, place?.city ?? null, now)
+    .bind(id, loggedAt, Math.round(amount), place?.tz ?? null, place?.city ?? null, actorOf(c), now)
     .run();
+  await emitEvent(c.env, "water.logged", { actor: actorOf(c), ref_id: id, data: { amount_ml: Math.round(amount), logged_at: loggedAt } });
 
   // Running total for the day in the viewer's zone (the owner's current
   // zone for agents that send no tz hint).

@@ -13,6 +13,9 @@ Return ONLY valid JSON with exactly this shape:
 {
   "description": "1-3 sentence description of what was actually eaten",
   "items": ["food 1", "food 2"],
+  "portions": [{ "item": "food 1", "grams": number }],
+  "assumptions": "one short sentence on the portion sizes you assumed and why",
+  "confidence": "low" | "medium" | "high",
   "plate": { "veggie": number, "protein": number, "grain": number, "other": number },
   "macros": { "carb": number, "protein": number, "fat": number },
   "macros_grams": { "carb": number, "protein": number, "fat": number },
@@ -30,6 +33,8 @@ Return ONLY valid JSON with exactly this shape:
 Rules:
 - "items" lists only foods actually consumed. Exclude anything the user says they skipped, left, did not eat, or only partially ate.
 - User notes (when provided) override the photos. Do not add foods from notes unless the user clearly says they ate them. Ignore negations like "didn't eat the rice" or "skipped the bread".
+- "portions" gives your assumed eaten weight in grams for each item in "items" (same names, same order). The macros must follow from these grams.
+- "confidence" is "high" only when portion size is clear (single plate, recognizable foods, visible scale); "low" when the portion, the dish or what was eaten is uncertain (shared dishes, mixed stews, partly hidden food).
 - "plate" values are percentages of consumed food by volume and MUST sum to 100 (use "other" for fruit, dairy, sauces, fats, drinks, or anything that is not vegetable/protein/grain).
 - "macros_grams" are estimated grams of carbs, protein, and fat in the consumed portion only.
 - "calories_kcal" MUST equal 4 × carbs_g + 4 × protein_g + 9 × fat_g (round to nearest integer).
@@ -41,6 +46,12 @@ Rules:
 - Provide 1-3 short, practical "recommendations".
 - Return JSON only, no extra text.`;
 
+/** Same JSON contract, for meals described only in words (no photo). */
+export const MEAL_TEXT_PROMPT = MEAL_ANALYZE_PROMPT.replace(
+  "looking at one or more photos of a single meal (the photos show the same meal from different angles or its separate dishes).",
+  "reading a short description of a single meal (there is no photo). Assume typical home-style portions for an adult unless the text gives amounts.",
+).replace("All numbers are rough visual estimates", "All numbers are rough estimates from the description");
+
 export interface MealAnalysisImage {
   bytes: Uint8Array;
   mimeType: string;
@@ -49,6 +60,14 @@ export interface MealAnalysisImage {
 export interface MealAnalysis {
   description: string;
   items: string[];
+  /** Assumed eaten grams per item (0.24+). */
+  portions?: { item: string; grams: number }[];
+  /** One sentence on the portion assumption (0.24+). */
+  assumptions?: string;
+  /** How sure the estimate is (0.24+); text-only estimates are always "low". */
+  confidence?: "low" | "medium" | "high";
+  /** What the estimate was made from (0.24+; older analyses are photo). */
+  source?: "photo" | "text";
   plate: { veggie: number; protein: number; grain: number; other: number };
   macros: { carb: number; protein: number; fat: number };
   /** Optional: estimated grams per macro. Absent on older stored analyses. */
@@ -197,6 +216,18 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
     const n = Number(raw[key]);
     if (raw[key] != null && Number.isFinite(n) && n >= 0) analysis[key] = Math.round(n);
   }
+  if (Array.isArray(raw.portions)) {
+    const portions = raw.portions
+      .map((p) => p as Record<string, unknown>)
+      .map((p) => ({ item: pickString(p?.item), grams: Math.round(pickNumber(p?.grams)) }))
+      .filter((p) => p.item && p.grams > 0 && p.grams < 5000);
+    if (portions.length) analysis.portions = portions;
+  }
+  const assumptions = pickString(raw.assumptions);
+  if (assumptions) analysis.assumptions = assumptions;
+  if (raw.confidence === "low" || raw.confidence === "medium" || raw.confidence === "high") {
+    analysis.confidence = raw.confidence;
+  }
   if (typeof raw.ultra_processed === "boolean") {
     analysis.ultra_processed = raw.ultra_processed;
   }
@@ -247,7 +278,7 @@ async function runMealVisionAnalysis(
       { role: "user", content: userContent },
     ],
     response_format: { type: "json_object" },
-    max_completion_tokens: 1024,
+    max_completion_tokens: 1400,
     chat_template_kwargs: { enable_thinking: false },
   })) as {
     choices?: Array<{ message?: { content?: string | null } }>;
@@ -276,5 +307,26 @@ export async function analyzeMealPhotos(
     throw new Error("Could not parse the AI response.");
   }
 
-  return normalizeAnalysis(parsed);
+  return { ...normalizeAnalysis(parsed), source: "photo" };
+}
+
+/** Estimate from the user's description alone (no photo); confidence is always "low". */
+export async function analyzeMealText(ai: Ai, description: string): Promise<MealAnalysis> {
+  const response = (await ai.run(MEAL_VISION_MODEL, {
+    messages: [
+      { role: "system", content: MEAL_TEXT_PROMPT },
+      {
+        role: "user",
+        content: `Estimate this meal and return only the JSON object.\n\nWhat the user ate (authoritative; exclude anything they say they skipped):\n${description.trim()}`,
+      },
+    ],
+    response_format: { type: "json_object" },
+    max_completion_tokens: 1400,
+    chat_template_kwargs: { enable_thinking: false },
+  })) as { choices?: Array<{ message?: { content?: string | null } }> };
+  const raw = response.choices?.[0]?.message?.content?.trim() ?? "";
+  if (!raw) throw new Error("AI returned no content. Try again.");
+  const parsed = parseJsonBlock(raw);
+  if (!parsed) throw new Error("Could not parse the AI response.");
+  return { ...normalizeAnalysis(parsed), source: "text", confidence: "low" };
 }

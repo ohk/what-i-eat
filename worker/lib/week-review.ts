@@ -13,6 +13,10 @@ import { getLatestInBodyBefore } from "./inbody-db";
 import { parseJsonBlock } from "./inbody-fields";
 import { addDays, isValidTimeZone, localDate, localParts } from "./tz";
 
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400_000);
+}
+
 /** Used as the "late meal" cutoff when the last-meal goal is disabled. */
 const DEFAULT_LATE_MINUTES = 21 * 60;
 /** A meal counts as vegetable-rich at or above this share of the plate. */
@@ -42,6 +46,14 @@ export interface MealReview {
   /** The AI's numbers when they were corrected (for audit), else null. */
   ai_estimate: { kcal: number | null; protein_g: number | null; carb_g: number | null; fat_g: number | null; fiber_g: number | null } | null;
   override_note: string | null;
+  /** What the AI estimate came from (text = no photo, always low confidence). */
+  estimate_source: "photo" | "text" | null;
+  confidence: "low" | "medium" | "high" | null;
+  /** Assumed eaten grams per item and the assumption behind them (0.24+). */
+  portions: { item: string; grams: number }[];
+  assumptions: string | null;
+  /** Logged by owner | dietitian | agent (null before 0.24). */
+  created_by: string | null;
   kcal: number | null;
   protein_g: number | null;
   carb_g: number | null;
@@ -96,12 +108,18 @@ export interface DayReview {
     sodium_mg: number;
   };
   analyzed_meals: number;
+  /**
+   * Intake looks complete: at least the meals-logged target, all analyzed.
+   * When false, the day's kcal is a floor, not a full day's intake.
+   */
+  intake_complete: boolean;
   /** Meals with a fiber estimate (analyses before 0.21 have none). */
   fiber_meals: number;
   veg_meals: number;
   ultra_processed_meals: number;
   skipped_meals: number;
-  water_ml: number;
+  /** Water logged that day; null = nothing logged (missing, not zero). */
+  water_ml: number | null;
   first_meal: string | null;
   last_meal: string | null;
   eating_window_h: number | null;
@@ -124,6 +142,11 @@ export interface WeekSummary {
   meals_analyzed: number;
   skipped_meals: number;
   avg_kcal: number | null;
+  /**
+   * The calorie cap, shown even while the goal is off so the daily total is
+   * never hidden: complete analyzed days over the target.
+   */
+  kcal_cap: { target: number; enabled: boolean; days_over: number; days_judged: number } | null;
   avg_protein_g: number | null;
   avg_carb_g: number | null;
   avg_fat_g: number | null;
@@ -135,7 +158,10 @@ export interface WeekSummary {
   macro_pct: { carb: number; protein: number; fat: number } | null;
   plate_avg: { veggie: number; protein: number; grain: number; other: number } | null;
   avg_balance: number | null;
+  /** Mean over days with water logged (null when none were). */
   avg_water_ml: number | null;
+  /** Elapsed days with any water entry. */
+  water_days_logged: number;
   avg_steps: number | null;
   avg_sleep_h: number | null;
   avg_active_kcal: number | null;
@@ -239,6 +265,10 @@ export interface WeekBody {
   delta_kg: number | null;
   source: "inbody" | "phone" | null;
   waist_cm: number | null;
+  /** Most recent weigh-in on or before the window end, from any source. */
+  last_weight: { date: string; kg: number; source: string } | null;
+  /** Days from the last weigh-in to the window end (null = never weighed). */
+  weight_age_days: number | null;
   latest_inbody: {
     measured_at: string;
     weight_kg: number;
@@ -269,6 +299,10 @@ export interface WeekReview {
 }
 
 interface ParsedAnalysis {
+  source?: unknown;
+  confidence?: unknown;
+  portions?: unknown;
+  assumptions?: unknown;
   description?: string;
   items?: unknown;
   plate?: Record<string, unknown>;
@@ -385,6 +419,15 @@ function toMealReview(
     nutrition_source: o ? o.by : a ? "ai" : null,
     ai_estimate: o && a ? ai : null,
     override_note: o?.note ?? null,
+    estimate_source: a ? (a.source === "text" ? "text" : "photo") : null,
+    confidence: a && (a.confidence === "low" || a.confidence === "medium" || a.confidence === "high") ? a.confidence : null,
+    portions: Array.isArray(a?.portions)
+      ? (a!.portions as { item?: unknown; grams?: unknown }[])
+          .filter((p) => typeof p?.item === "string" && num(p?.grams) != null)
+          .map((p) => ({ item: p.item as string, grams: round(num(p.grams)!) }))
+      : [],
+    assumptions: typeof a?.assumptions === "string" ? a.assumptions : null,
+    created_by: meal.created_by ?? null,
     ...nutrition,
     sugar_g: num(a?.sugar_g),
     sodium_mg: num(a?.sodium_mg),
@@ -436,7 +479,7 @@ function dayGoalValue(key: GoalKey, day: DayReview): number | null {
     case "last_meal_by":
       return eaten.length ? eaten[eaten.length - 1].minutes : null;
     case "water_ml":
-      return day.meals.length || day.water_ml ? day.water_ml : null;
+      return day.water_ml;
     case "steps":
       return day.health.steps ?? null;
     case "sleep_h":
@@ -554,7 +597,7 @@ async function loadReviewRow(env: Env, weekStart: string): Promise<ReviewRow | n
   };
 }
 
-async function computeWeek(
+export async function computeWeek(
   env: Env,
   weekStart: string,
   tz: string,
@@ -613,11 +656,12 @@ async function computeWeek(
     meals: [],
     totals: { kcal: 0, protein_g: 0, carb_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 },
     analyzed_meals: 0,
+    intake_complete: false,
     fiber_meals: 0,
     veg_meals: 0,
     ultra_processed_meals: 0,
     skipped_meals: 0,
-    water_ml: 0,
+    water_ml: null,
     first_meal: null,
     last_meal: null,
     eating_window_h: null,
@@ -691,7 +735,7 @@ async function computeWeek(
 
   for (const row of waterRows.results ?? []) {
     const day = dayIndex.get(localDate(row.logged_at, tz));
-    if (day) day.water_ml += row.amount_ml;
+    if (day) day.water_ml = (day.water_ml ?? 0) + row.amount_ml;
   }
 
   for (const row of workoutRows.results ?? []) {
@@ -724,6 +768,12 @@ async function computeWeek(
     for (const k of Object.keys(day.totals) as (keyof DayReview["totals"])[]) {
       day.totals[k] = round(day.totals[k]);
     }
+  }
+
+  const minMeals = goals.find((g) => g.key === "meals_logged")?.target ?? 3;
+  for (const day of days) {
+    const eaten = day.meals.filter((m) => !m.skipped);
+    day.intake_complete = eaten.length >= minMeals && eaten.every((m) => m.analyzed);
   }
 
   applyDayGoals(days, goals);
@@ -780,6 +830,17 @@ async function computeWeek(
     meals_unanalyzed: days.reduce((n, d) => n + d.meals.filter((m) => !m.skipped && !m.analyzed && m.photos.length > 0).length, 0),
     skipped_meals: days.reduce((s, d) => s + d.skipped_meals, 0),
     avg_kcal: mean(avgDays.map((d) => d.totals.kcal)),
+    kcal_cap: (() => {
+      const cap = goals.find((g) => g.key === "kcal_max");
+      if (!cap) return null;
+      const judged = completeDays.filter((d) => d.analyzed_meals > 0);
+      return {
+        target: cap.target,
+        enabled: cap.enabled,
+        days_over: judged.filter((d) => d.totals.kcal > cap.target).length,
+        days_judged: judged.length,
+      };
+    })(),
     avg_protein_g: mean(avgDays.map((d) => d.totals.protein_g)),
     avg_carb_g: mean(avgDays.map((d) => d.totals.carb_g)),
     avg_fat_g: mean(avgDays.map((d) => d.totals.fat_g)),
@@ -805,11 +866,9 @@ async function computeWeek(
         }
       : null,
     avg_balance: mean(balances, 1),
-    avg_water_ml: completeDays.length
-      ? mean(completeDays.map((d) => d.water_ml))
-      : pastDays.length
-        ? mean(pastDays.map((d) => d.water_ml))
-        : null,
+    // Only days with water logged: an unlogged day is missing, not 0 ml.
+    avg_water_ml: mean((completeDays.length ? completeDays : pastDays).map((d) => d.water_ml).filter(nonNull)),
+    water_days_logged: pastDays.filter((d) => d.water_ml != null).length,
     avg_steps: mean(completeDays.map((d) => d.health.steps).filter(nonNull)),
     avg_sleep_h: mean(healthVals("sleep_hours"), 1),
     avg_active_kcal: mean(completeDays.map((d) => d.health.active_energy_kcal).filter(nonNull)),
@@ -867,7 +926,7 @@ async function computeWeek(
     top_items: [...itemCounts.values()]
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
       .slice(0, 12),
-    body: await buildBody(env, weekStart, weekEnd, days),
+    body: await buildBody(env, weekStart, weekEnd, days, tz),
     reviewRow: reviewRow ?? null,
   };
 }
@@ -1005,6 +1064,50 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     });
   }
 
+  // Data that is missing (not zero): a logging problem, not a habit problem.
+  if (goal("water_ml")) {
+    const noWater = complete.filter((d) => d.water_ml == null);
+    if (noWater.length) {
+      push({
+        severity: noWater.length === complete.length ? "medium" : "info",
+        category: "logging",
+        title:
+          noWater.length === complete.length
+            ? "No water logged this week"
+            : `No water logged on ${listDays(noWater)}`,
+        detail: "Missing, not 0 ml: these days aren't counted against the water goal.",
+        dates: noWater.map((d) => d.date),
+      });
+    }
+  }
+  const noCheckin = complete.filter((d) => !d.checkin);
+  if (complete.length >= 3 && noCheckin.length === complete.length) {
+    push({ severity: "info", category: "logging", title: "No daily check-ins this week", detail: "Energy, stress, digestion and sleep quality are unknown." });
+  } else if (noCheckin.length >= 3) {
+    push({ severity: "info", category: "logging", title: `No check-in on ${listDays(noCheckin)}`, dates: noCheckin.map((d) => d.date) });
+  }
+  const healthGoals = (["steps", "sleep_h"] as GoalKey[]).filter((k) => goal(k));
+  const healthDays = complete.filter((d) => d.health.steps != null || d.health.sleep_hours != null);
+  if (complete.length >= 2 && !healthDays.length) {
+    push({
+      severity: healthGoals.length ? "medium" : "info",
+      category: "logging",
+      title: "No phone health data synced",
+      detail:
+        "Steps, sleep, weight and workouts are missing. Check GET /api/health/status; set up the iPhone Shortcut in /llms/health.md.",
+    });
+  }
+  const age = review.body.weight_age_days;
+  if (age == null || age > 7) {
+    const lw = review.body.last_weight;
+    push({
+      severity: age == null || age > 14 ? "medium" : "info",
+      category: "body",
+      title: lw ? `No weigh-in for ${age} days` : "No weight on record",
+      detail: lw ? `Last: ${lw.kg} kg on ${lw.date} (${lw.source}).` : "Log a weigh-in, sync a scale, or add an InBody scan.",
+    });
+  }
+
   // Meal timing
   const late = review.days.flatMap((d) => d.meals.filter((m) => m.late).map((m) => ({ d, m })));
   if (late.length) {
@@ -1069,7 +1172,7 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     "water_ml",
     "hydration",
     (g, n, of) => `Water under ${(g.target / 1000).toFixed(1)} L on ${n} of ${of} days`,
-    (_g, days) => listDays(days, (d) => `${dayName(d.date)} ${(d.water_ml / 1000).toFixed(1)} L`),
+    (_g, days) => listDays(days, (d) => `${dayName(d.date)} ${((d.water_ml ?? 0) / 1000).toFixed(1)} L`),
   );
   missRule(
     "steps",
@@ -1213,6 +1316,7 @@ async function buildBody(
   weekStart: string,
   weekEnd: string,
   days: DayReview[],
+  tz: string,
 ): Promise<WeekBody> {
   const endIso = `${addDays(weekEnd, 1)}T00:00:00.000Z`;
   const startIso = `${weekStart}T00:00:00.000Z`;
@@ -1232,6 +1336,20 @@ async function buildBody(
   const waists = days.map((d) => d.health.waist_cm).filter(nonNull);
   const waist = waists.length ? round(waists[waists.length - 1], 1) : null;
 
+  const lastMetric = await env.DB.prepare(
+    "SELECT date, value, source FROM health_metrics WHERE metric = 'weight_kg' AND date <= ? ORDER BY date DESC LIMIT 1",
+  )
+    .bind(weekEnd)
+    .first<{ date: string; value: number; source: string }>()
+    .catch(() => null);
+  const candidates = [
+    lastMetric ? { date: lastMetric.date, kg: round(lastMetric.value, 1), source: lastMetric.source } : null,
+    atEnd ? { date: localDate(atEnd.measured_at, tz), kg: round(atEnd.weight_kg, 1), source: "inbody" } : null,
+  ].filter(nonNull);
+  const lastWeight = candidates.sort((a, b) => (a.date < b.date ? 1 : -1))[0] ?? null;
+  const weightAge = lastWeight ? daysBetween(lastWeight.date, weekEnd) : null;
+  const weightInfo = { last_weight: lastWeight, weight_age_days: weightAge };
+
   // Prefer daily phone/scale weigh-ins when there are at least two this week;
   // they show the within-week trend that sparse InBody scans can't.
   const phoneWeights = days.map((d) => d.health.weight_kg).filter(nonNull);
@@ -1244,6 +1362,7 @@ async function buildBody(
       delta_kg: round(end - start, 1),
       source: "phone",
       waist_cm: waist,
+      ...weightInfo,
       latest_inbody: latestInBody,
     };
   }
@@ -1259,6 +1378,7 @@ async function buildBody(
         : null,
     source: endKg != null ? "inbody" : null,
     waist_cm: waist,
+    ...weightInfo,
     latest_inbody: latestInBody,
   };
 }

@@ -100,6 +100,16 @@ function MealCell({
               Fixed
             </span>
           )}
+          {meal.estimate_source === "text" && meal.nutrition_source === "ai" && (
+            <span className="rounded bg-violet-500/15 px-1 text-[0.5625rem] font-semibold text-violet-900" title="No photo: estimated from the description (low confidence)">
+              Text
+            </span>
+          )}
+          {meal.created_by === "agent" && (
+            <span className="rounded bg-muted px-1 text-[0.5625rem] font-semibold text-foreground/70" title="Logged by the AI agent">
+              Agent
+            </span>
+          )}
           {meal.dietitian_notes && (
             <span className="rounded bg-primary/10 px-1 text-[0.5625rem] font-semibold text-primary" title="Has your note">
               Note
@@ -135,13 +145,18 @@ interface TotalRow {
 }
 
 const TOTAL_ROWS: TotalRow[] = [
-  { label: "Calories", goal: "kcal_max", value: (d) => (d.analyzed_meals ? d.totals.kcal.toLocaleString() : null) },
+  {
+    label: "Calories",
+    goal: "kcal_max",
+    // "≥" marks an incomplete day (fewer meals than the target, or some unanalyzed): a floor, not the full intake.
+    value: (d) => (d.analyzed_meals ? `${d.intake_complete === false && !d.is_today ? "≥" : ""}${d.totals.kcal.toLocaleString()}` : null),
+  },
   { label: "Protein", goal: "protein_g", value: (d) => (d.analyzed_meals ? `${d.totals.protein_g} g` : null) },
   { label: "Carbs / Fat", value: (d) => (d.analyzed_meals ? `${d.totals.carb_g} / ${d.totals.fat_g} g` : null) },
   { label: "Fiber", goal: "fiber_g", value: (d) => (d.fiber_meals ? `${d.totals.fiber_g} g` : null) },
   { label: "Veg-rich meals", goal: "veg_meals", value: (d) => (d.meals.length ? String(d.veg_meals) : null) },
   { label: "Last meal", goal: "last_meal_by", value: (d) => d.last_meal },
-  { label: "Water", goal: "water_ml", value: (d) => (d.water_ml || d.meals.length ? `${(d.water_ml / 1000).toFixed(1)} L` : null) },
+  { label: "Water", goal: "water_ml", value: (d) => (d.water_ml != null ? `${(d.water_ml / 1000).toFixed(1)} L` : null) },
   { label: "Steps", goal: "steps", value: (d) => (d.health.steps != null ? Math.round(d.health.steps).toLocaleString() : null) },
   { label: "Sleep", goal: "sleep_h", value: (d) => (d.health.sleep_hours != null ? `${d.health.sleep_hours.toFixed(1)} h` : null) },
   {

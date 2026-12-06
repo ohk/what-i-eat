@@ -4,6 +4,7 @@ import { getAccessKey, validateKey } from "../lib/auth";
 import { localDate, parseInstant } from "../lib/tz";
 import { ownerTimeZone } from "../lib/location";
 import { notifyRole, otherRole } from "../lib/reminders";
+import { emitEvent } from "../lib/events";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -163,6 +164,11 @@ visits.post("/", async (c) => {
   ];
   if (row.weight_kg != null) stmts.push(weightStmt(c.env, row.date, row.weight_kg, now));
   await c.env.DB.batch(stmts);
+  await emitEvent(c.env, "visit.added", {
+    actor: row.created_by as Role,
+    ref_id: row.id,
+    data: { date: row.date, weight_kg: row.weight_kg, inbody_result_id: row.inbody_result_id, next_steps: row.next_steps },
+  });
   const to = otherRole(row.created_by);
   if (to) {
     c.executionCtx.waitUntil(

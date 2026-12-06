@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
 import { notifyRole, otherRole } from "../lib/reminders";
 import { formatGoalValue, GOAL_BY_KEY, loadGoals, parseGoalTarget, type GoalKey } from "../lib/goals";
 
@@ -118,6 +119,12 @@ goals.put("/", async (c) => {
   }
   await c.env.DB.batch(stmts);
   const changed = stmts.length > body.goals.length;
+  if (changed) {
+    await emitEvent(c.env, "goal.changed", {
+      actor: role,
+      data: { reason: cleanReason(body.reason), keys: body.goals.map((g: { key?: unknown }) => g.key) },
+    });
+  }
   const to = otherRole(role);
   if (changed && to) {
     c.executionCtx.waitUntil(

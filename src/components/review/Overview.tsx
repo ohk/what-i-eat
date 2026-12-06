@@ -166,7 +166,16 @@ export function KeyNumbers({ review }: { review: WeekReview }) {
       value={s.avg_kcal != null ? s.avg_kcal.toLocaleString() : "—"}
       unit="kcal/day"
       delta={<Delta cur={s.avg_kcal} prev={p.avg_kcal} better={goal("kcal_max") ? "down" : null} />}
-      sub={s.macro_pct ? `P ${s.macro_pct.protein}% · C ${s.macro_pct.carb}% · F ${s.macro_pct.fat}%` : undefined}
+      sub={
+        [
+          s.macro_pct ? `P ${s.macro_pct.protein}% · C ${s.macro_pct.carb}% · F ${s.macro_pct.fat}%` : null,
+          s.kcal_cap && !s.kcal_cap.enabled && s.kcal_cap.days_judged
+            ? `Over ${s.kcal_cap.target.toLocaleString()} on ${s.kcal_cap.days_over}/${s.kcal_cap.days_judged} days (cap off)`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined
+      }
     />,
     <Stat
       key="protein"

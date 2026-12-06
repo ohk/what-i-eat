@@ -30,9 +30,23 @@ export interface Meal {
   /** IANA zone and city the meal was logged in (eaten_at is UTC). */
   tz?: string | null;
   city?: string | null;
+  hunger_before?: number | null;
+  fullness_after?: number | null;
+  location?: string | null;
+  mood?: string | null;
+  portion_pct?: number | null;
+  /** owner | dietitian | agent (null before 0.24). */
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
   photos: MealPhoto[];
+}
+
+export interface MealContextInput {
+  hunger_before?: number | null;
+  fullness_after?: number | null;
+  location?: string | null;
+  portion_pct?: number | null;
 }
 
 export interface NutritionOverride {
@@ -53,6 +67,11 @@ export interface MealAiAnalysis {
   macros: { carb: number; protein: number; fat: number };
   macros_grams?: { carb: number; protein: number; fat: number };
   calories_kcal?: number;
+  /** Assumed eaten grams per item, the assumption, confidence, and input (0.24+). */
+  portions?: { item: string; grams: number }[];
+  assumptions?: string;
+  confidence?: "low" | "medium" | "high";
+  source?: "photo" | "text";
   dominant_macro: "carb" | "protein" | "fat";
   balance: string;
   balance_score: number;
@@ -191,7 +210,7 @@ export async function updateMeal(
     meal_type?: string;
     user_notes?: string | null;
     dietitian_notes?: string | null;
-  },
+  } & MealContextInput,
 ): Promise<Meal> {
   return apiFetch(`/api/meals/${id}`, {
     method: "PATCH",
@@ -672,6 +691,11 @@ export interface WeekMealReview {
   late: boolean;
   meal_type: string;
   skipped: boolean;
+  estimate_source?: "photo" | "text" | null;
+  confidence?: "low" | "medium" | "high" | null;
+  portions?: { item: string; grams: number }[];
+  assumptions?: string | null;
+  created_by?: string | null;
   user_notes: string | null;
   dietitian_notes: string | null;
   analyzed: boolean;
@@ -763,11 +787,14 @@ export interface WeekDayReview {
     sodium_mg: number;
   };
   analyzed_meals: number;
+  /** At least the meals-logged target and all analyzed; else kcal is a floor. */
+  intake_complete?: boolean;
   fiber_meals: number;
   veg_meals: number;
   ultra_processed_meals: number;
   skipped_meals: number;
-  water_ml: number;
+  /** null = no water logged that day (missing, not 0). */
+  water_ml: number | null;
   first_meal: string | null;
   last_meal: string | null;
   eating_window_h: number | null;
@@ -810,6 +837,7 @@ export interface WeekSummary {
   meals_analyzed: number;
   skipped_meals: number;
   avg_kcal: number | null;
+  kcal_cap: { target: number; enabled: boolean; days_over: number; days_judged: number } | null;
   avg_protein_g: number | null;
   avg_carb_g: number | null;
   avg_fat_g: number | null;
@@ -822,6 +850,7 @@ export interface WeekSummary {
   plate_avg: { veggie: number; protein: number; grain: number; other: number } | null;
   avg_balance: number | null;
   avg_water_ml: number | null;
+  water_days_logged: number;
   avg_steps: number | null;
   avg_sleep_h: number | null;
   avg_active_kcal: number | null;
@@ -909,6 +938,8 @@ export interface WeekBody {
   delta_kg: number | null;
   source: "inbody" | "phone" | null;
   waist_cm: number | null;
+  last_weight: { date: string; kg: number; source: string } | null;
+  weight_age_days: number | null;
   latest_inbody: {
     measured_at: string;
     weight_kg: number;
@@ -1188,4 +1219,78 @@ export async function generateWeekSummary(
 /** Landing route per role: the dietitian reviews weeks, the owner sees meals. */
 export function homePathForRole(role: Role | null): string {
   return role === "dietitian" ? "/review" : "/meals";
+}
+
+// ---- energy balance, data status ------------------------------------------------
+
+export interface EnergyWindow {
+  days: number;
+  days_used: number;
+  logged_only_days: number;
+  avg_intake_kcal: number | null;
+  avg_expenditure_kcal: number | null;
+  avg_balance_kcal: number | null;
+}
+
+export interface EnergyReport {
+  timezone: string;
+  from: string;
+  to: string;
+  days: {
+    date: string;
+    intake_kcal: number | null;
+    intake_complete: boolean;
+    expenditure_kcal: number | null;
+    balance_kcal: number | null;
+    weight_kg: number | null;
+  }[];
+  avg_7d: EnergyWindow;
+  avg_28d: EnergyWindow;
+  weight: {
+    current_kg: number | null;
+    current_date: string | null;
+    target_kg: number | null;
+    to_go_kg: number | null;
+    trend_kg_per_week: number | null;
+    weigh_ins_used: number;
+  };
+  projection: {
+    by_weight_trend: string | null;
+    by_energy_balance: string | null;
+    kg_per_week_from_balance: number | null;
+    note: string;
+  };
+}
+
+export async function getEnergy(days = 28): Promise<EnergyReport> {
+  return apiFetch(`/api/energy?days=${days}`);
+}
+
+export async function setWeightTarget(targetKg: number | null, reason?: string): Promise<{ target_weight_kg: number | null }> {
+  return apiFetch("/api/energy/target", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_weight_kg: targetKg, reason }),
+  });
+}
+
+export interface DataStatus {
+  generated_at: string;
+  timezone: string;
+  ok: boolean;
+  problems: string[];
+  health: {
+    ingest_key_configured: boolean;
+    last_ingest_at: string | null;
+    syncing: boolean;
+    metrics: { metric: string; label: string; last_date: string | null; days_since: number | null; stale: boolean }[];
+    weight: { last_date: string | null; days_since: number | null; stale: boolean };
+  };
+  analysis: { unanalyzed: number; failing: number; needs_attention: number; last_success_at: string | null };
+  logging_last_7_days: { days: string[]; no_meals: string[]; no_water: string[]; no_checkin: string[] };
+  push_subscriptions: Record<string, number>;
+}
+
+export async function getDataStatus(): Promise<DataStatus> {
+  return apiFetch("/api/status");
 }

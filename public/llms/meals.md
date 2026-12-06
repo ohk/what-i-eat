@@ -38,14 +38,31 @@ Returns `201` with the meal (shape below). Then analyze it.
 No body. Reads the meal's photos and `user_notes` and stores an estimate.
 Takes 5-20 s. Returns the updated meal.
 
-On failure the answer is `422` (or `400` for a meal without usable photos):
+**No photo?** If the meal has no photos but `user_notes` describes it, the
+estimate is made from the text: `ai_analysis.source` is `"text"` and
+`confidence` is always `"low"`. The hourly job does this on its own for
+photo-less meals with a description (30 min after logging, in case photos
+are still coming). Adding photos later discards the text estimate and
+re-analyzes from the photos.
+
+Every estimate (0.24+) also carries:
+
+- `portions`: `[{ "item": "pilav", "grams": 180 }, …]` — the assumed eaten
+  grams per item; the macros follow from these. This is what to correct when
+  the total is off ("the pilav was ~300 g").
+- `assumptions`: one sentence on the portion assumption.
+- `confidence`: `low` / `medium` / `high`. Low = unclear portion or dish
+  (shared pots, stews, partly hidden food). Say so when reporting the numbers.
+- `source`: `photo` or `text`.
+
+On failure the answer is `422` (or `400` for a meal with nothing to analyze):
 
 ```json
 { "error": "Model @cf/… is unavailable: …", "code": "model_unavailable",
   "retryable": true, "attempts": 2, "model": "@cf/google/gemma-4-26b-a4b-it" }
 ```
 
-`code` is one of `no_photos`, `photos_missing`, `unsupported_image` (HEIC
+`code` is one of `no_photos` (no photos and no description), `photos_missing`, `unsupported_image` (HEIC
 only; upload a JPEG), `model_license`, `model_unavailable`, `rate_limited`,
 `timeout`, `empty_response`, `unparseable_response`, `unknown`. The error is
 also stored on the meal (`ai_error`, `ai_error_code`, `ai_attempts`,
@@ -142,6 +159,7 @@ Only correct numbers the owner or dietitian actually gave you; don't
   "hunger_before": 4, "fullness_after": null, "location": "work",
   "mood": null, "portion_pct": null, "skipped": 0,
   "tz": "America/Los_Angeles", "city": "Los Angeles",
+  "created_by": "agent",
   "created_at": "…", "updated_at": "…",
   "photos": [
     { "id": "uuid", "meal_entry_id": "uuid", "photo_taken_at": "…",

@@ -1,7 +1,8 @@
 import type { Env } from "../types";
 import { getMeal } from "./db";
 import { isHeicMimeType } from "./image-mime";
-import { analyzeMealPhotos, MEAL_VISION_MODEL } from "./meal-analyze";
+import { analyzeMealPhotos, analyzeMealText, MEAL_VISION_MODEL, type MealAnalysis } from "./meal-analyze";
+import { emitEvent } from "./events";
 
 /** Automatic retries stop after this many failed attempts (manual retries still work). */
 export const MAX_AUTO_ATTEMPTS = 6;
@@ -66,29 +67,53 @@ export async function analyzeMealById(env: Env, mealId: string): Promise<void> {
   if (!meal) throw new AnalysisError("unknown", "Meal not found.", false);
   const now = new Date().toISOString();
   try {
-    if (!meal.photos.length) throw new AnalysisError("no_photos", "This meal has no photos to analyze.", false);
-    const images = [];
-    for (const photo of meal.photos) {
-      const object = await env.PHOTOS.get(photo.r2_key);
-      if (!object) continue;
-      images.push({
-        bytes: new Uint8Array(await object.arrayBuffer()),
-        mimeType: object.httpMetadata?.contentType ?? "image/jpeg",
-      });
+    let analysis: MealAnalysis;
+    const notes = meal.user_notes?.trim() ?? "";
+    if (!meal.photos.length) {
+      // No photo: estimate from the description (flagged source "text", confidence "low").
+      if (notes.length < 3) {
+        throw new AnalysisError("no_photos", "This meal has no photos and no description to estimate from.", false);
+      }
+      analysis = await analyzeMealText(env.AI, notes);
+    } else {
+      const images = [];
+      for (const photo of meal.photos) {
+        const object = await env.PHOTOS.get(photo.r2_key);
+        if (!object) continue;
+        images.push({
+          bytes: new Uint8Array(await object.arrayBuffer()),
+          mimeType: object.httpMetadata?.contentType ?? "image/jpeg",
+        });
+      }
+      if (!images.length) throw new AnalysisError("photos_missing", "Could not load any photos for this meal from storage.", false);
+      if (images.every((img) => isHeicMimeType(img.mimeType))) {
+        throw new AnalysisError("unsupported_image", "Only HEIC photos on this meal; upload a JPEG/PNG/WebP copy.", false);
+      }
+      analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes);
     }
-    if (!images.length) throw new AnalysisError("photos_missing", "Could not load any photos for this meal from storage.", false);
-    if (images.every((img) => isHeicMimeType(img.mimeType))) {
-      throw new AnalysisError("unsupported_image", "Only HEIC photos on this meal; upload a JPEG/PNG/WebP copy.", false);
-    }
-    const analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes);
     await env.DB.prepare(
       `UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, ai_error = NULL, ai_error_code = NULL,
          ai_attempts = ai_attempts + 1, ai_last_attempt_at = ?, updated_at = ? WHERE id = ?`,
     )
       .bind(JSON.stringify(analysis), now, now, now, mealId)
       .run();
+    await emitEvent(env, "meal.analyzed", {
+      actor: "system",
+      meal_id: mealId,
+      data: {
+        kcal: analysis.calories_kcal ?? null,
+        protein_g: analysis.macros_grams?.protein ?? null,
+        source: analysis.source,
+        confidence: analysis.confidence ?? null,
+      },
+    });
   } catch (err) {
     const e = classifyError(err);
+    await emitEvent(env, "meal.analysis_failed", {
+      actor: "system",
+      meal_id: mealId,
+      data: { code: e.code, error: e.message.slice(0, 300), retryable: e.retryable, attempts: (meal.ai_attempts ?? 0) + 1 },
+    });
     await env.DB.prepare(
       `UPDATE meal_entries SET ai_error = ?, ai_error_code = ?, ai_attempts = ai_attempts + 1,
          ai_last_attempt_at = ? WHERE id = ?`,
@@ -116,10 +141,12 @@ async function pendingMeals(env: Env, limit = 200): Promise<PendingRow[]> {
   const { results } = await env.DB.prepare(
     `SELECT id, ai_attempts, ai_last_attempt_at, ai_error_code FROM meal_entries m
      WHERE ai_analysis IS NULL AND skipped = 0
-       AND EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_entry_id = m.id)
+       AND (EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_entry_id = m.id)
+            -- Text-only meals wait 30 min in case photos are still being uploaded.
+            OR (length(trim(coalesce(user_notes, ''))) >= 3 AND created_at <= ?))
      ORDER BY eaten_at DESC LIMIT ?`,
   )
-    .bind(limit)
+    .bind(new Date(Date.now() - 30 * 60_000).toISOString(), limit)
     .all<PendingRow>();
   return results ?? [];
 }
@@ -221,7 +248,10 @@ export async function mealsToReanalyze(
   env: Env,
   opts: { from?: string; to?: string; all?: boolean },
 ): Promise<string[]> {
-  const clauses = ["skipped = 0", "EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_entry_id = m.id)"];
+  const clauses = [
+    "skipped = 0",
+    "(EXISTS (SELECT 1 FROM meal_photos p WHERE p.meal_entry_id = m.id) OR length(trim(coalesce(user_notes, ''))) >= 3)",
+  ];
   const binds: unknown[] = [];
   if (!opts.all) clauses.push("ai_analysis IS NULL");
   if (opts.from) {

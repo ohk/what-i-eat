@@ -70,6 +70,12 @@ ones in the same request are still saved. Max 5000 records per request.
   e.g. `{ "date": "2026-12-05", "steps": 8421, "sleep_hours": 7.2, … }`
   (only the metrics that have data)
 - `GET /api/health/workouts?from=…&to=…`
+- `GET /api/health/status` → is the automation working? `ingest_key_configured`,
+  `last_ingest_at`, `syncing` (anything received in the last 2 days), and per
+  metric `last_date`, `last_received_at`, `days_since`, `sources`, `stale`;
+  plus `weight` (`last_date`, `days_since`, `stale` after 7 days, counting
+  visit weigh-ins and InBody scans). Check this instead of guessing from an
+  empty `/daily`.
 - `DELETE /api/health/metrics?metric=steps&date=YYYY-MM-DD[&source=…]` (owner)
 
 ## iPhone: Shortcuts automation

@@ -23,10 +23,10 @@ Top level:
 | `days[]` | 7 or 8 days, oldest first (below) |
 | `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, `no_data` (complete days with no input to judge), average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
 | `attention[]` | rule-based flags for the dietitian (below) |
-| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml`, `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed` and more |
+| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml` (only days with water logged; `water_days_logged` says how many), `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed`, `avg_energy_balance_kcal`, `kcal_cap` and more |
 | `previous` | the previous 7 days' `summary` and `body`, for comparisons |
 | `top_items` | most eaten foods `[{ name, count }]` |
-| `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody |
+| `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody, `last_weight` (`date`, `kg`, `source`) and `weight_age_days` |
 | `review` | `dietitian_note` (the dietitian's latest feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
 
 Each `days[]` entry:
@@ -41,9 +41,14 @@ Each `days[]` entry:
   `comment_count`. Nutrition is `null` until the meal is analyzed
   (`analyzed: false`). `nutrition_source` is `ai`, `dietitian` or `owner`
   (hand-corrected); corrected meals also carry `ai_estimate` (the AI's
-  numbers) and `override_note`.
+  numbers) and `override_note`. `estimate_source` (`photo`/`text`),
+  `confidence`, `portions` (assumed grams per item) and `assumptions` come
+  from the AI estimate; `created_by` is `owner`, `dietitian` or `agent`.
 - `totals` (`kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`,
-  `sodium_mg`), `water_ml`, `veg_meals`, `first_meal` and `last_meal` (clock
+  `sodium_mg`), `intake_complete` (at least the meals-logged target, all
+  analyzed; when `false`, `totals.kcal` is a floor, not a full day — the UI
+  shows it as "≥ 1,200"), `water_ml` (**`null` = nothing logged**, not 0 ml),
+  `veg_meals`, `first_meal` and `last_meal` (clock
   where eaten), `eating_window_h`, `late_meals`
 - `health` (steps, sleep, energy… for that day), `workouts[]`, `checkin`
 - `goals`: `{ "<goal key>": { "value": 96, "met": false } }`. `met` is
@@ -63,6 +68,22 @@ without input (no health sync, no analysis, nothing logged) are counted in
 `no_data` and left out. Report "39% of the 18 goal-days that could be judged;
 45 had no data" rather than "39%". When meals were logged but none analyzed,
 a `high` logging flag says so.
+
+**Missing is not zero, everywhere.** A day with no water entries has
+`water_ml: null`, is left out of `avg_water_ml` and the water goal, and gets
+a logging flag ("No water logged on Tue, Fri") instead of a hydration flag.
+The same goes for check-ins ("No check-in on …"), phone health data ("No
+phone health data synced") and weight ("No weigh-in for 9 days", after 7 days
+without a reading from the phone, a visit or an InBody scan).
+
+**Calorie cap while the goal is off.** `summary.kcal_cap` =
+`{ target, enabled, days_over, days_judged }` is filled even when `kcal_max`
+is disabled, so the daily estimate can be read against the reference cap.
+
+**The AI summary refreshes itself** every morning at 05:00 in the owner's
+zone (when anything was logged), so `review.ai_summary` is ready when the
+dietitian opens the review; `POST /api/reports/week/summary` still
+regenerates on demand.
 
 `severity`: `high`, `medium`, `info`. `category`: `logging`, `timing`,
 `nutrition`, `hydration`, `activity`, `sleep`, `wellbeing`, `body`.

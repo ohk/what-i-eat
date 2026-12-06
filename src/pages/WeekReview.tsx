@@ -27,6 +27,7 @@ import { EnergyChart } from "@/components/review/ReviewCharts";
 import { GoalScore, GoalScorecard } from "@/components/review/Scorecard";
 import { TrendsView } from "@/components/review/TrendsView";
 import { VisitsCard } from "@/components/review/Visits";
+import { EnergyBalanceCard } from "@/components/review/EnergyBalance";
 import {
   GlassActionButton,
   GlassButton,
@@ -558,6 +559,10 @@ export function WeekReviewPage() {
                 <p className="section-label">Key numbers · daily averages vs previous 7 days</p>
                 <KeyNumbers review={review} />
               </section>
+
+              <InsetSection label="Energy balance & weight trajectory">
+                <EnergyBalanceCard role={role} />
+              </InsetSection>
 
               <div className="grid gap-x-5 lg:grid-cols-2">
                 <InsetSection label="Daily intake by macro (kcal)">

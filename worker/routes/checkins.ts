@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
+import { emitEvent } from "../lib/events";
 import { loadCheckins, parseCheckin, upsertCheckin } from "../lib/checkins";
 import { addDays, isDateString, localDate } from "../lib/tz";
 import { ownerTimeZone, parsePlaceInput, resolvePlace } from "../lib/location";
@@ -54,7 +55,10 @@ checkins.put("/:date", async (c) => {
     patch.tz = place.tz;
     patch.city = place.city;
   }
-  return c.json(await upsertCheckin(c.env.DB, date, patch));
+  const saved = await upsertCheckin(c.env.DB, date, patch);
+  await c.env.DB.prepare("UPDATE daily_checkins SET created_by = coalesce(created_by, ?) WHERE date = ?").bind(actorOf(c), date).run();
+  await emitEvent(c.env, "checkin.saved", { actor: actorOf(c), ref_id: date, data: { date, fields: Object.keys(patch) } });
+  return c.json(saved);
 });
 
 checkins.delete("/:date", async (c) => {

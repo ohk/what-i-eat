@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env, Role } from "../types";
-import { getAccessKey, validateKey } from "../lib/auth";
+import { actorOf, getAccessKey, validateKey } from "../lib/auth";
 import { addDays, parseInstant } from "../lib/tz";
 import { GOAL_BY_KEY, formatGoalValue, type GoalKey } from "../lib/goals";
 
@@ -30,7 +30,8 @@ export interface InboxItem {
   unread: boolean;
 }
 
-async function lastRead(db: D1Database, role: Role): Promise<string | null> {
+/** Read cursor per actor, so an agent reading the inbox doesn't clear the owner's badge. */
+async function lastRead(db: D1Database, role: string): Promise<string | null> {
   const row = await db
     .prepare("SELECT last_read_at FROM inbox_reads WHERE role = ?")
     .bind(role)
@@ -222,7 +223,7 @@ inbox.get("/", async (c) => {
   const sinceParam = c.req.query("since");
   const since = sinceParam ? parseInstant(sinceParam) : new Date(Date.now() - 30 * 86400_000).toISOString();
   if (!since) return c.json({ error: "since must be an ISO timestamp" }, 400);
-  const readAt = await lastRead(c.env.DB, role);
+  const readAt = await lastRead(c.env.DB, actorOf(c));
   let items = await collect(c.env.DB, role, since, readAt);
   if (["1", "true"].includes(c.req.query("unread") ?? "")) items = items.filter((i) => i.unread);
   return c.json({
@@ -241,7 +242,7 @@ inbox.post("/read", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO inbox_reads (role, last_read_at) VALUES (?, ?) ON CONFLICT (role) DO UPDATE SET last_read_at = excluded.last_read_at",
   )
-    .bind(c.get("role"), at)
+    .bind(actorOf(c), at)
     .run();
   return c.json({ ok: true, last_read_at: at });
 });
