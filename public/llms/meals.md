@@ -22,6 +22,8 @@ Send `multipart/form-data`:
 | `skipped` | no | `true` = the meal was intentionally skipped. Send no photo. It shows as "Skipped" instead of a logging gap |
 | `tz` | no | IANA zone where it was eaten, e.g. `Asia/Tokyo`. Default: the owner's location at `eaten_at` (see [Travel](/llms/getting-started.md#travel)) |
 | `city` | no | City name. Default: from the location, or derived from `tz` |
+| `share_pct`, `servings_total` | no | Shared family dish, see [below](#shared-family-style-dishes) |
+| `label_items` | no | JSON list of packaged foods by barcode: `[{"barcode":"5449000000996","grams":330}]`. Exact label numbers, added to the estimate. See [Foods](/llms/foods.md#adding-packaged-items-to-a-meal) |
 
 ```bash
 curl -X POST "$BASE/api/meals" -H "X-Access-Key: $KEY" \
@@ -32,6 +34,32 @@ curl -X POST "$BASE/api/meals" -H "X-Access-Key: $KEY" \
 ```
 
 Returns `201` with the meal (shape below). Then analyze it.
+
+## Draft meals: ask before logging (owner role: owner or agent)
+
+When the agent isn't sure (half or whole wrap? whose plate?), it can park
+the meal as a **draft** instead of logging a guess. Drafts are invisible
+to the dietitian and don't count anywhere until confirmed; the owner sees
+them at the top of the Meals screen ("Log it" / discard). They expire after
+24 hours.
+
+- `POST /api/meals/drafts`: multipart, the same fields as `POST /api/meals`
+  (`eaten_at` optional, default now) plus `question` (≤ 300 chars, what
+  you are waiting on). → `201`
+  `{ id, meal: {…fields}, photos: [{ id, url, photo_taken_at }], question, created_by, created_at, updated_at, expires_at }`
+- `GET /api/meals/drafts` → `{ drafts: [...] }`; `GET /api/meals/drafts/:id`;
+  `GET /api/meals/drafts/:id/photos/:photoId` → the image.
+- `PATCH /api/meals/drafts/:id` (JSON): change any meal field or the
+  `question` once the owner answers.
+- `POST /api/meals/drafts/:id/confirm` with optional JSON edits (e.g. the
+  answer: `{ "portion_pct": 50 }`) → `201` with the real meal. It emits
+  `meal.created` (with `data.from_draft`) and starts the analysis; no need
+  to call `/analyze`.
+- `DELETE /api/meals/drafts/:id`: discard. This is the one delete the
+  agent key may do.
+
+Use drafts for real uncertainty only. A rough estimate on a logged meal
+is still better than a draft nobody confirms.
 
 ## AI analysis: `POST /api/meals/:id/analyze` (owner)
 
@@ -53,7 +81,13 @@ Every estimate (0.24+) also carries:
 - `assumptions`: one sentence on the portion assumption.
 - `confidence`: `low` / `medium` / `high`. Low = unclear portion or dish
   (shared pots, stews, partly hidden food). Say so when reporting the numbers.
-- `source`: `photo` or `text`.
+- `source`: `photo`, `text`, or `barcode` (packaged foods only; exact
+  label values, `confidence: "high"`).
+- `personal_portions`: names from the dietitian-approved [portion
+  library](/llms/foods.md#portion-library-personal-food-model) the estimate
+  started from, when any matched.
+- `labels`: packaged items added from their labels, when the meal has
+  `label_items`.
 
 On failure the answer is `422` (or `400` for a meal with nothing to analyze):
 
@@ -173,6 +207,7 @@ Only correct numbers the owner or dietitian actually gave you; don't
   "hunger_before": 4, "fullness_after": null, "location": "work",
   "mood": null, "portion_pct": null, "skipped": 0,
   "tz": "America/Los_Angeles", "city": "Los Angeles",
+  "share_pct": null, "servings_total": null, "label_items": null,
   "created_by": "agent",
   "created_at": "…", "updated_at": "…",
   "photos": [
@@ -222,6 +257,8 @@ notes change what was eaten.
 ## Delete: `DELETE /api/meals/:id` (owner)
 
 Deletes the meal and its photos. Permanent; only when the owner asks.
+The agent key can't delete meals. In the app, a meal the agent logged shows
+an "Undo agent log" button (owner only, tap twice) in the meal detail.
 
 ## Comments (owner ↔ dietitian thread on a meal)
 

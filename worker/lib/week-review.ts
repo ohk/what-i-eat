@@ -1,3 +1,5 @@
+import { reviewHabits, loadHabits, type HabitWeek } from "./habits";
+import { activeOn, medicationsBetween, type Medication } from "./medications";
 import type { Env, InBodyResult } from "../types";
 import { loadCheckins, type DailyCheckin } from "./checkins";
 import { listMeals, selectInChunks } from "./db";
@@ -48,8 +50,12 @@ export interface MealReview {
   /** The AI's numbers when they were corrected (for audit), else null. */
   ai_estimate: { kcal: number | null; protein_g: number | null; carb_g: number | null; fat_g: number | null; fiber_g: number | null } | null;
   override_note: string | null;
-  /** What the AI estimate came from (text = no photo, always low confidence). */
-  estimate_source: "photo" | "text" | null;
+  /** What the estimate came from (text = no photo, always low confidence; barcode = labels only). */
+  estimate_source: "photo" | "text" | "barcode" | null;
+  /** Packaged foods added from their labels (exact). */
+  labels: { name: string; grams: number; kcal: number }[];
+  /** Portion-library entries the estimate started from. */
+  personal_portions: string[];
   confidence: "low" | "medium" | "high" | null;
   /** Assumed eaten grams per item and the assumption behind them (0.24+). */
   portions: { item: string; grams: number }[];
@@ -124,6 +130,10 @@ export interface DayReview {
   skipped_meals: number;
   /** Water logged that day; null = nothing logged (missing, not zero). */
   water_ml: number | null;
+  /** Water logged before 12:00 (null = none logged that day). */
+  water_by_noon_ml: number | null;
+  /** Medication / supplement courses active that day (names). */
+  medications: string[];
   first_meal: string | null;
   last_meal: string | null;
   eating_window_h: number | null;
@@ -210,6 +220,21 @@ export interface WeekSummary {
   goal_score: { met: number; evaluated: number; no_data: number; pct: number | null };
   /** Meals with photos but no AI estimate or correction (analysis failed or pending). */
   meals_unanalyzed: number;
+  /**
+   * Logging adherence over complete days: expected meals (the meals-logged
+   * goal's target) vs logged and explicitly skipped. Tells "didn't log"
+   * apart from "ate badly".
+   */
+  logging: {
+    expected_per_day: number;
+    days: number;
+    expected: number;
+    logged: number;
+    skipped: number;
+    missing: number;
+    pct: number | null;
+    by_day: { date: string; logged: number; skipped: number; missing: number }[];
+  };
 }
 
 export interface GoalWeek {
@@ -292,6 +317,10 @@ export interface WeekReview {
   goals: GoalWeek[];
   /** Meal-plan adherence (null when the dietitian hasn't set a plan). */
   plan: PlanReview | null;
+  /** Habit (streak) goals: days done out of the target, and the running streak. */
+  habits: HabitWeek[];
+  /** Medication / supplement courses overlapping the window. */
+  medications: Pick<Medication, "id" | "name" | "kind" | "dose" | "schedule" | "started_on" | "ended_on" | "notes">[];
   attention: AttentionItem[];
   previous: { week_start: string; summary: WeekSummary; body: WeekBody } | null;
   top_items: { name: string; count: number }[];
@@ -303,11 +332,16 @@ export interface WeekReview {
     ai_summary_at: string | null;
     client_reflection: ClientReflection | null;
     client_reflection_at: string | null;
+    /** AI draft of the dietitian's note (dietitian only; null for others). */
+    note_draft: string | null;
+    note_draft_at: string | null;
   };
 }
 
 interface ParsedAnalysis {
   source?: unknown;
+  labels?: unknown;
+  personal_portions?: unknown;
   confidence?: unknown;
   shared?: { share_pct?: unknown; servings_total?: unknown; whole?: { calories_kcal?: unknown } };
   portions?: unknown;
@@ -360,7 +394,7 @@ function dayName(date: string): string {
   return WEEKDAY[new Date(`${date}T12:00:00Z`).getUTCDay()];
 }
 
-function toMealReview(
+export function toMealReview(
   meal: Awaited<ReturnType<typeof listMeals>>[number],
   tz: string,
   commentCount: number,
@@ -428,7 +462,11 @@ function toMealReview(
     nutrition_source: o ? o.by : a ? "ai" : null,
     ai_estimate: o && a ? ai : null,
     override_note: o?.note ?? null,
-    estimate_source: a ? (a.source === "text" ? "text" : "photo") : null,
+    estimate_source: a ? (a.source === "text" || a.source === "barcode" ? a.source : "photo") : null,
+    labels: Array.isArray(a?.labels)
+      ? (a!.labels as { name?: unknown; grams?: unknown; kcal?: unknown }[]).map((l) => ({ name: String(l.name ?? ""), grams: num(l.grams) ?? 0, kcal: num(l.kcal) ?? 0 }))
+      : [],
+    personal_portions: strings(a?.personal_portions),
     confidence: a && (a.confidence === "low" || a.confidence === "medium" || a.confidence === "high") ? a.confidence : null,
     portions: Array.isArray(a?.portions)
       ? (a!.portions as { item?: unknown; grams?: unknown }[])
@@ -576,6 +614,8 @@ interface WeekCore {
     ai_summary_at: string | null;
     client_reflection: string | null;
     client_reflection_at: string | null;
+    note_draft: string | null;
+    note_draft_at: string | null;
   } | null;
 }
 
@@ -589,7 +629,7 @@ type ReviewRow = NonNullable<WeekCore["reviewRow"]>;
 async function loadReviewRow(env: Env, weekStart: string): Promise<ReviewRow | null> {
   const { results } = await env.DB.prepare(
     `SELECT dietitian_note, dietitian_note_updated_at, ai_summary, ai_summary_at,
-       client_reflection, client_reflection_at
+       client_reflection, client_reflection_at, note_draft, note_draft_at
      FROM weekly_reviews WHERE week_start >= ? AND week_start <= ?`,
   )
     .bind(addDays(weekStart, -6), addDays(weekStart, 6))
@@ -603,6 +643,7 @@ async function loadReviewRow(env: Env, weekStart: string): Promise<ReviewRow | n
   const note = latest("dietitian_note", "dietitian_note_updated_at");
   const summary = latest("ai_summary", "ai_summary_at");
   const reflection = latest("client_reflection", "client_reflection_at");
+  const draft = latest("note_draft", "note_draft_at");
   return {
     dietitian_note: note?.dietitian_note ?? null,
     dietitian_note_updated_at: note?.dietitian_note_updated_at ?? null,
@@ -610,6 +651,29 @@ async function loadReviewRow(env: Env, weekStart: string): Promise<ReviewRow | n
     ai_summary_at: summary?.ai_summary_at ?? null,
     client_reflection: reflection?.client_reflection ?? null,
     client_reflection_at: reflection?.client_reflection_at ?? null,
+    note_draft: draft?.note_draft ?? null,
+    note_draft_at: draft?.note_draft_at ?? null,
+  };
+}
+
+function loggingAdherence(complete: DayReview[], goals: Goal[]): WeekSummary["logging"] {
+  const per = Math.max(1, Math.round(goals.find((g) => g.key === "meals_logged")?.target ?? 3));
+  const by_day = complete.map((d) => {
+    const skipped = d.meals.filter((m) => m.skipped).length;
+    const logged = d.meals.length - skipped;
+    return { date: d.date, logged, skipped, missing: Math.max(0, per - logged - skipped) };
+  });
+  const expected = per * complete.length;
+  const covered = by_day.reduce((s, d) => s + Math.min(per, d.logged + d.skipped), 0);
+  return {
+    expected_per_day: per,
+    days: complete.length,
+    expected,
+    logged: by_day.reduce((s, d) => s + d.logged, 0),
+    skipped: by_day.reduce((s, d) => s + d.skipped, 0),
+    missing: by_day.reduce((s, d) => s + d.missing, 0),
+    pct: expected ? round((covered / expected) * 100) : null,
+    by_day,
   };
 }
 
@@ -633,7 +697,7 @@ export async function computeWeek(
   const fromIso = `${addDays(weekStart, -1)}T00:00:00.000Z`;
   const toIso = `${addDays(weekEnd, 2)}T00:00:00.000Z`;
 
-  const [mealsRaw, waterRows, workoutRows, healthByDay, checkins, reviewRow] =
+  const [mealsRaw, waterRows, workoutRows, healthByDay, checkins, reviewRow, meds] =
     await Promise.all([
       listMeals(env.DB, { from: fromIso, to: toIso }),
       env.DB.prepare(
@@ -650,6 +714,7 @@ export async function computeWeek(
       loadDailyHealth(env.DB, weekStart, weekEnd),
       loadCheckins(env.DB, weekStart, weekEnd),
       loadReviewRow(env, weekStart),
+      medicationsBetween(env.DB, weekStart, weekEnd),
     ]);
 
   const meals = mealsRaw.filter((m) => dateSet.has(localDate(m.eaten_at, tz)));
@@ -678,6 +743,8 @@ export async function computeWeek(
     ultra_processed_meals: 0,
     skipped_meals: 0,
     water_ml: null,
+    water_by_noon_ml: null,
+    medications: [],
     first_meal: null,
     last_meal: null,
     eating_window_h: null,
@@ -750,9 +817,13 @@ export async function computeWeek(
   }
 
   for (const row of waterRows.results ?? []) {
-    const day = dayIndex.get(localDate(row.logged_at, tz));
-    if (day) day.water_ml = (day.water_ml ?? 0) + row.amount_ml;
+    const parts = localParts(row.logged_at, tz);
+    const day = dayIndex.get(parts.date);
+    if (!day) continue;
+    day.water_ml = (day.water_ml ?? 0) + row.amount_ml;
+    day.water_by_noon_ml = (day.water_by_noon_ml ?? 0) + (parts.minutes < 12 * 60 ? row.amount_ml : 0);
   }
+  for (const day of days) day.medications = activeOn(meds, day.date).map((m) => m.name);
 
   for (const row of workoutRows.results ?? []) {
     const parts = localParts(row.started_at, tz);
@@ -844,6 +915,7 @@ export async function computeWeek(
     meals_total: meals.length,
     meals_analyzed: days.reduce((s, d) => s + d.analyzed_meals, 0),
     meals_unanalyzed: days.reduce((n, d) => n + d.meals.filter((m) => !m.skipped && !m.analyzed && m.photos.length > 0).length, 0),
+    logging: loggingAdherence(completeDays, goals),
     skipped_meals: days.reduce((s, d) => s + d.skipped_meals, 0),
     avg_kcal: mean(avgDays.map((d) => d.totals.kcal)),
     kcal_cap: (() => {
@@ -994,6 +1066,10 @@ export async function buildWeekReview(
     summary: core.summary,
     goals: goalWeeks,
     plan: reviewPlan(await loadPlan(env.DB), core.days),
+    habits: reviewHabits((await loadHabits(env.DB)).habits, core.days, prev.days),
+    medications: (await medicationsBetween(env.DB, weekStart, core.days[core.days.length - 1].date)).map(
+      ({ id, name, kind, dose, schedule, started_on, ended_on, notes }) => ({ id, name, kind, dose, schedule, started_on, ended_on, notes }),
+    ),
     attention: [],
     previous:
       prev.summary.meals_total > 0
@@ -1008,6 +1084,8 @@ export async function buildWeekReview(
       ai_summary_at: row?.ai_summary_at ?? null,
       client_reflection: parseReflection(row?.client_reflection ?? null),
       client_reflection_at: row?.client_reflection_at ?? null,
+      note_draft: row?.note_draft ?? null,
+      note_draft_at: row?.note_draft_at ?? null,
     },
   };
   review.attention = buildAttention(review, goals);
@@ -1364,6 +1442,28 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
     });
   }
 
+  // Logging adherence: "didn't log" vs "ate badly".
+  const lg = review.summary.logging;
+  if (lg.pct != null && lg.days >= 3 && lg.pct < 75) {
+    push({
+      severity: lg.pct < 50 ? "high" : "medium",
+      category: "logging",
+      title: `Logging adherence ${lg.pct}%`,
+      detail: `${lg.logged} logged + ${lg.skipped} skipped of ${lg.expected} expected meals (${lg.expected_per_day}/day); ${lg.missing} missing. Low numbers may be missing records, not poor eating.`,
+      dates: lg.by_day.filter((d) => d.missing > 0).map((d) => d.date),
+    });
+  }
+  for (const h of review.habits) {
+    if (h.met === false) {
+      push({
+        severity: "info",
+        category: "logging",
+        title: `Habit "${h.label}": ${h.hits} of ${h.target_days} days`,
+        detail: h.misses ? `Missed on ${listDays(review.days.filter((d) => h.days.some((x) => x.date === d.date && x.done === false)))}.` : null,
+        dates: h.days.filter((x) => x.done === false).map((x) => x.date),
+      });
+    }
+  }
   return items.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 }
 
@@ -1594,6 +1694,9 @@ function summaryInput(review: WeekReview): unknown {
           limit_eaten: review.plan.limit.filter((f) => f.count).map((f) => `${f.term} ×${f.count}`),
         }
       : null,
+    habits: review.habits.map((h) => ({ habit: h.label, done_days: `${h.hits}/${h.target_days} target`, streak: h.streak })),
+    logging_adherence_pct: review.summary.logging.pct,
+    medications: review.medications.map((m) => `${m.name}${m.dose ? ` ${m.dose}` : ""} (${m.kind}, ${m.started_on} → ${m.ended_on ?? "ongoing"})`),
     goals: review.goals.map((g) => ({
       goal: g.label,
       target: g.format === "time" ? hhmm(g.target) : g.target,
@@ -1694,4 +1797,34 @@ export async function generateAiSummary(
     throw new Error("AI returned an unusable summary. Try again.");
   }
   return summary;
+}
+
+const NOTE_DRAFT_PROMPT = `You draft the weekly note a registered dietitian sends her client, from her review of his last 7 days. She will edit it before sending; she is the author.
+Write in her voice (first person, warm, direct, practical), to the client ("you"). 90-160 words, plain text, no headings, no bullet symbols, no emoji.
+Structure: one or two specific wins with numbers; one or two focus points tied to her goals, meal plan or habits (concrete, e.g. "add 2 eggs to breakfast"); one short question for him.
+Rules: use only facts in the JSON; treat calorie numbers as estimates; if logging was incomplete say it gently, don't call missing data a failure; never give medical or medication advice; don't invent targets.
+If previous notes are given, match their language and tone (if they are in Turkish, write in Turkish).
+Return only the note text.`;
+
+/** AI draft of the dietitian's weekly note (she edits and saves it). */
+export async function generateNoteDraft(env: Env, review: WeekReview, previousNotes: string[]): Promise<string> {
+  const response = (await env.AI.run(SUMMARY_MODEL, {
+    messages: [
+      { role: "system", content: NOTE_DRAFT_PROMPT },
+      {
+        role: "user",
+        content: JSON.stringify({
+          review: summaryInput(review),
+          attention: review.attention.slice(0, 12).map((a) => `${a.severity}: ${a.title}${a.detail ? ` — ${a.detail}` : ""}`),
+          ai_summary: review.review.ai_summary,
+          previous_notes: previousNotes.slice(0, 3),
+        }),
+      },
+    ],
+    max_completion_tokens: 700,
+    chat_template_kwargs: { enable_thinking: false },
+  })) as { choices?: Array<{ message?: { content?: string | null } }>; response?: string };
+  const text = (response.choices?.[0]?.message?.content ?? response.response ?? "").trim().replace(/^"|"$/g, "");
+  if (text.length < 40) throw new Error("AI returned an unusable draft. Try again.");
+  return text.slice(0, 3000);
 }

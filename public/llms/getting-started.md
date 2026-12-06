@@ -18,7 +18,7 @@ Authorization: Bearer <key>
 | --- | --- | --- |
 | Owner key | `owner` | Everything: log, edit and delete meals, water, check-ins, health data and InBody; set goals; write the weekly reflection |
 | Dietitian key | `dietitian` | Read everything; write dietitian notes on meals, weekly feedback and comments; set goals |
-| Agent key | `owner` (actor `agent`) | Read everything; log meals, water, check-ins, health and InBody; run analysis; set location; write the weekly reflection. **Not:** delete anything, change goals or the weight target, comment, correct nutrition, log visits |
+| Agent key | `owner` (actor `agent`) | Read everything; log meals (and drafts), water, check-ins, health, InBody and medications; add packaged foods; suggest portions; run analysis; set location; write the weekly reflection. **Not:** delete anything (except its own drafts), change goals, habits, nudges, the meal plan or the weight target, approve portions, manage webhooks, comment, correct nutrition, log visits |
 | Health ingest key | — | **Only** `POST /api/health/ingest`. Meant for a phone automation |
 
 An AI agent should use the **agent key** when the owner has issued one: what
@@ -123,14 +123,22 @@ limit the range.
    it. Then `POST /api/meals/:id/analyze` to get calories, macros and
    nutrients, and tell the owner where they stand against the goals
    ("85 g protein so far, 25 to go").
+   Packaged food? Send its barcode as `label_items` for exact numbers
+   ([Foods](/llms/foods.md)). Not sure what was eaten? Park it as a
+   [draft](/llms/meals.md#draft-meals-ask-before-logging-owner-role-owner-or-agent)
+   with your question. At a restaurant, a menu photo to
+   `POST /api/meals/menu-advice` gives a pick that fits the day.
 3. **Skipped meal:** log it with `skipped=true` and no photo, so it doesn't
    look like a logging gap.
 4. **Water:** `POST /api/water` whenever the owner mentions drinking.
 5. **Evening:** ask 3-4 check-in questions (energy, stress, digestion,
    alcohol) and `PUT /api/checkins/<today>`.
-6. **React instead of polling everything:** poll `GET /api/events?since=<cursor>`
-   every few minutes and act on what changed (a dietitian comment, a goal
-   change, an analysis that failed, a missing check-in at 21:00). See
+6. **React instead of polling everything:** receive events on a
+   [webhook](/llms/agent.md#webhooks-events-pushed-to-your-url) (or poll
+   `GET /api/events?since=<cursor>` every few minutes) and act on what changed (a dietitian comment, a goal
+   change, an analysis that failed, a missing check-in at 21:00, a
+   `nudge.fired` the owner just got a push for: follow it up in your own
+   words, and coach [habit](/llms/goals-checkins.md#habit-goals-streaks-get-apihabits-put-apihabits) streaks). See
    [Agent tools](/llms/agent.md). The inbox (`GET /api/inbox?unread=1`, then
    `POST /api/inbox/read`) is the human-readable version; the agent key has
    its own read cursor, so reading it doesn't clear the owner's badge.

@@ -46,6 +46,8 @@ export interface MealEntry {
   /** Shared family-style dish: % of the photographed dish eaten, and how many it served. */
   share_pct: number | null;
   servings_total: number | null;
+  /** Packaged foods from barcodes, JSON LabelItem[] (0.26+). */
+  label_items: string | null;
   /** IANA zone and city the meal was logged in (eaten_at itself is UTC). */
   tz: string | null;
   city: string | null;

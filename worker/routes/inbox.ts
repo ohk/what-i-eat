@@ -17,7 +17,7 @@ inbox.use("*", async (c, next) => {
 });
 
 export interface InboxItem {
-  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "visit";
+  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "habits_change" | "portion" | "medication" | "visit";
   id: string;
   at: string;
   by: Role;
@@ -223,6 +223,62 @@ async function collect(db: D1Database, me: Role, since: string, readAt: string |
       week_start: null,
       url: "/review?tab=goals",
     });
+  }
+
+  const habitsRow = await db
+    .prepare("SELECT value, updated_at FROM settings WHERE key = 'habits' AND updated_by = ? AND updated_at >= ?")
+    .bind(other, since)
+    .first<{ value: string; updated_at: string }>();
+  if (habitsRow) {
+    let body: string | null = null;
+    try {
+      const list = JSON.parse(habitsRow.value) as { key: string; enabled: boolean; target_days: number }[];
+      const on = list.filter((h) => h.enabled);
+      body = on.length ? on.map((h) => `${h.key.replace(/_/g, " ")} ${h.target_days}/7`).join(" · ") : "All habit goals off";
+    } catch {
+      body = null;
+    }
+    items.push({ type: "habits_change", id: `habits:${habitsRow.updated_at}`, at: habitsRow.updated_at, by: other, title: "Habit goals updated", body: clip(body), meal_id: null, week_start: null, url: "/review?tab=goals" });
+  }
+
+  // Portion suggestions waiting for the dietitian; approvals for the owner.
+  const portionSql =
+    me === "dietitian"
+      ? "SELECT id, name, grams, created_at AS at, created_by AS by, status FROM food_portions WHERE status = 'suggested' AND created_at >= ?"
+      : "SELECT id, name, grams, approved_at AS at, approved_by AS by, status FROM food_portions WHERE status = 'approved' AND approved_by = 'dietitian' AND approved_at >= ?";
+  const { results: portions } = await db.prepare(portionSql).bind(since).all<{ id: string; name: string; grams: number; at: string; by: string; status: string }>();
+  for (const p of portions ?? []) {
+    items.push({
+      type: "portion",
+      id: `portion:${p.id}:${p.status}`,
+      at: p.at,
+      by: other,
+      title: me === "dietitian" ? `Portion suggested: ${p.name}` : `Portion approved: ${p.name}`,
+      body: `${p.grams} g`,
+      meal_id: null,
+      week_start: null,
+      url: "/review?tab=goals",
+    });
+  }
+
+  if (me === "dietitian") {
+    const { results: meds } = await db
+      .prepare("SELECT id, name, dose, started_on, ended_on, updated_at FROM medications WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 20")
+      .bind(since)
+      .all<{ id: string; name: string; dose: string | null; started_on: string; ended_on: string | null; updated_at: string }>();
+    for (const m of meds ?? []) {
+      items.push({
+        type: "medication",
+        id: `med:${m.id}:${m.updated_at}`,
+        at: m.updated_at,
+        by: "owner",
+        title: `Medication log: ${m.name}`,
+        body: `${m.dose ? `${m.dose} · ` : ""}${m.started_on} → ${m.ended_on ?? "ongoing"}`,
+        meal_id: null,
+        week_start: null,
+        url: "/progress",
+      });
+    }
   }
 
   const { results: visits } = await db

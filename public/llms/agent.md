@@ -1,4 +1,4 @@
-# Agent tools: events, audit, data health, energy balance
+# Agent tools: events, webhooks, audit, data health, energy balance
 
 Endpoints that exist because an AI agent is a first-class user. All need a
 key (owner, dietitian or agent) unless noted.
@@ -41,15 +41,67 @@ everything on a schedule.
 | `week.note` / `week.reflection` | dietitian's weekly note / owner's reflection | the text |
 | `week.summary_ready` | AI week summary generated (05:00 daily or on demand) | `week_start`, `headline` |
 | `attention.raised` | 05:00 daily: each high/medium week-review flag | `severity`, `category`, `title`, `detail`, `dates`, `meal_ids` |
+| `week.note_draft_ready` | an AI draft of the dietitian's note was made | `week_start` |
+| `habits.changed` | habit goals changed | `enabled` (labels with targets), `reason` |
+| `nudge.fired` | a [nudge rule](/llms/goals-checkins.md#nudge-rules-get-apinudges-put-apinudges) fired (owner got a push) | `kind`, `title`, `message`, `date` |
+| `medication.changed` | a medication or supplement was added, edited, removed | `action`, `name`, `started_on`, `ended_on` |
+| `food_portion.changed` | a portion-library entry was suggested, approved, edited, removed | `action`, `name`, `grams`, `status` |
+| `backup.created` | the nightly (or manual) backup was stored | `name`, `date`, `bytes`, `url` |
+| `webhook.test` | only sent by `POST /api/webhooks/:id/test` | `hello` |
 
 `actor` is `owner`, `dietitian`, `agent` or `system` (cron, analysis).
+
+## Webhooks: events pushed to your URL
+
+Instead of polling, register an HTTPS endpoint and every event is POSTed to
+it within seconds of the write that caused it (and by the hourly job for
+cron events such as `nudge.fired`, `checkin.missing`, `attention.raised`).
+Set up by the **owner or dietitian** (Settings → Webhooks, or the API with
+their key); the agent key can't manage webhooks.
+
+- `POST /api/webhooks` `{ "url": "https://agent.example/hooks/wie", "events": ["comment.added", "nudge.fired"], "description": "my agent" }`
+  → `201` with the webhook and its `secret` (`whsec_…`), **shown once**.
+  `events` omitted or `null` = all types. At most 5 webhooks. `http://` is
+  only allowed for `localhost` / `127.0.0.1`. Delivery starts with events
+  after creation.
+- `GET /api/webhooks` → `{ webhooks: [{ id, url, events, description, active, last_seq, failures, last_status, last_error, last_attempt_at, last_success_at, created_at }] }` (no secrets).
+- `PATCH /api/webhooks/:id` `{ url?, events?, description?, active? }`.
+  Re-activating resets the failure count. `DELETE /api/webhooks/:id`.
+- `POST /api/webhooks/:id/test` → sends a `webhook.test` now:
+  `{ ok, status, error }`.
+
+Each delivery is one event:
+
+```http
+POST /hooks/wie
+Content-Type: application/json
+X-WIE-Event: comment.added
+X-WIE-Delivery: 41                      (the event seq)
+X-WIE-Timestamp: 1796561407             (Unix seconds)
+X-WIE-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>.<raw body>")>
+
+{ "webhook_id": "…", "seq": 41, "type": "comment.added", "at": "…",
+  "actor": "dietitian", "meal_id": "…", "ref_id": "…", "data": { … } }
+```
+
+Verify before acting: recompute the HMAC over `timestamp + "." + raw body`
+with the secret, compare in constant time, and reject timestamps more than
+5 minutes old. Answer any `2xx` within 8 s; do the work afterwards.
+
+Delivery is **in order and at least once**: each webhook has its own cursor
+(`last_seq`), so a failed event is retried before newer ones (backoff 1, 2,
+4 … 60 min). Deduplicate on `seq`. After 30 failures in a row the webhook
+is switched off (`active: false`); re-enable it with `PATCH`. If you also
+poll `/api/events`, treat the webhook as the fast path and the feed as the
+catch-up.
 
 ## Audit log: `GET /api/audit?actor=agent&limit=100` (owner, dietitian)
 
 Every write request (POST/PUT/PATCH/DELETE), newest first:
 `{ at, actor, method, path, status, run_id, ref_id }`. `run_id` is the
 `X-Agent-Run` header. The agent key can't read it. To undo an agent's meal,
-the owner deletes it (meals carry `created_by: "agent"`).
+the owner taps "Undo agent log" in the meal detail (meals carry
+`created_by: "agent"`).
 
 ## Data health: `GET /api/status`
 

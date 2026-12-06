@@ -1,8 +1,9 @@
 import { format, parseISO } from "date-fns";
-import { LayoutGrid, Plus, Search, Sparkles, X } from "lucide-react";
+import { BookOpenText, LayoutGrid, Plus, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
+import { DraftMeals } from "@/components/DraftMeals";
 import { CoreMetricsBar } from "@/components/CoreMetricsBar";
 import { MealAiNotes } from "@/components/MealAiNotes";
 import { MealComments } from "@/components/MealComments";
@@ -250,6 +251,7 @@ function MealFilterBar({
 export function TimelinePage() {
   const navigate = useNavigate();
   const role = getRole();
+  const [reloadKey, setReloadKey] = useState(0);
   const [meals, setMeals] = useState<Meal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +287,7 @@ export function TimelinePage() {
         .finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(handle);
-  }, [role, navigate, filters]);
+  }, [role, navigate, filters, reloadKey]);
 
   const grouped = groupMealsByDay(meals);
 
@@ -359,6 +361,13 @@ export function TimelinePage() {
         showUnits
         action={
           <div className="flex items-center gap-2">
+            {role === "owner" && (
+              <Button asChild variant="ghost" size="icon" aria-label="What to order (menu photo)">
+                <Link to="/menu">
+                  <BookOpenText className="h-5 w-5" />
+                </Link>
+              </Button>
+            )}
             <Button
               asChild
               variant="ghost"
@@ -394,6 +403,8 @@ export function TimelinePage() {
         <div className="sticky top-[4.75rem] z-30 -mx-4 bg-background/95 px-4 pb-3 pt-1 backdrop-blur-sm lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:pt-0 lg:backdrop-blur-none">
           <CoreMetricsBar />
         </div>
+
+        {role === "owner" && <DraftMeals onConfirmed={() => setReloadKey((k) => k + 1)} />}
 
         <MealFilterBar filters={filters} onChange={setFilters} />
 

@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 25;
+const MINOR = 26;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,22 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.26",
+    date: "2026-12-06",
+    changes: [
+      "Habit goals with streaks (e.g. protein at breakfast 5 of 7 days, nothing after 20:30, water before noon), set by the dietitian under Goals and shown in the week review.",
+      "Logging adherence: the week review shows what share of expected meals was logged, and flags weeks where gaps make the numbers unreliable.",
+      "Portion library: the dietitian approves your usual portions (\"my mantı ≈ 330 g\") and meal estimates start from them.",
+      "Packaged foods: scan or type a barcode when logging; exact label numbers come from Open Food Facts or the label you enter.",
+      "Menu advice: photograph a restaurant menu (book icon on Meals) and get the dish that best fits today's goals.",
+      "Medication and supplement log on Progress; the dietitian sees active courses beside the food log and check-in trends.",
+      "Draft meals: the agent can ask before logging (\"half or whole wrap?\"); tap Log it or discard on the Meals screen. Meals the agent logged have an Undo button.",
+      "Nudges in Settings: optional reminders when no meal, too little water, no weigh-in or no check-in by a set time (all off until you turn them on).",
+      "Nightly automatic backups (14 days plus one a month), downloadable in Settings, and webhooks so an agent hears about changes within seconds.",
+      "The dietitian can get an AI draft of her weekly note to edit; it is never sent on its own.",
+    ],
+  },
   {
     version: "0.25",
     date: "2026-12-06",

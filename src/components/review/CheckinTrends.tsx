@@ -87,6 +87,13 @@ export function CheckinTrendsView() {
               {p.sentence} <span className="text-xs text-muted-foreground">({p.strength})</span>
             </p>
           ))}
+          {(data.medications?.length ?? 0) > 0 && (
+            <p className="pt-1">
+              <span className="font-medium">Medications in this period: </span>
+              {data.medications!.map((m) => `${m.name}${m.dose ? ` ${m.dose}` : ""} (${format(parseISO(m.started_on), "MMM d")} – ${m.ended_on ? format(parseISO(m.ended_on), "MMM d") : "ongoing"})`).join("; ")}
+              . Read appetite and cravings against these dates.
+            </p>
+          )}
           <p className="pt-1 text-xs text-muted-foreground">{data.note}</p>
         </div>
       </InsetSection>

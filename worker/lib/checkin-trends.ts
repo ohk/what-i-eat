@@ -1,3 +1,4 @@
+import { medicationsBetween } from "./medications";
 import type { Env } from "../types";
 import { computeWeek } from "./week-review";
 import { loadGoals } from "./goals";
@@ -23,6 +24,8 @@ export interface CheckinDay {
   intake_complete: boolean;
   protein_g: number | null;
   late_meals: number;
+  /** Medication / supplement courses active that day. */
+  medications: string[];
 }
 
 export interface Pattern {
@@ -45,6 +48,8 @@ export interface CheckinTrends {
   patterns: Pattern[];
   /** Symptoms reported on 3+ days in the period. */
   repeated_symptoms: { name: string; days: number; dates: string[] }[];
+  /** Medication / supplement courses overlapping the period (to read appetite against). */
+  medications: { name: string; kind: string; dose: string | null; started_on: string; ended_on: string | null }[];
   note: string;
 }
 
@@ -131,6 +136,7 @@ export async function buildCheckinTrends(env: Env, tz: string, n = 28): Promise<
         intake_complete: d.intake_complete,
         protein_g: d.analyzed_meals ? d.totals.protein_g : null,
         late_meals: d.late_meals,
+        medications: d.medications,
       });
     }
   }
@@ -179,6 +185,7 @@ export async function buildCheckinTrends(env: Env, tz: string, n = 28): Promise<
     checkin_days: days.filter((d) => d.energy != null || d.mood != null || d.stress != null || d.cravings != null).length,
     patterns,
     repeated_symptoms: repeated,
+    medications: (await medicationsBetween(env.DB, from, to)).map(({ name, kind, dose, started_on, ended_on }) => ({ name, kind, dose, started_on, ended_on })),
     note: "Correlations over a few weeks of one person's data are hints to ask about, not proof of cause.",
   };
 }

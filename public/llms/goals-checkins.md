@@ -96,6 +96,84 @@ A template hit on under 60% of 3+ judged days, and limit-list foods 3+ times,
 become `attention[]` flags. Coach toward the template at the meal itself:
 "breakfast plan is ≥ 30 g protein — add the eggs?"
 
+## Habit goals (streaks): `GET /api/habits`, `PUT /api/habits`
+
+Habits are yes/no each day with a target number of days out of 7 and a
+running streak: "protein at breakfast, 5 of 7 days". The dietitian (or
+owner) turns them on; the agent coaches the streak. Six habits exist:
+
+| key | done on a day when | settings |
+| --- | --- | --- |
+| `protein_breakfast` | breakfast meals add up to ≥ `grams` protein (needs an estimate) | `grams` 5-150 |
+| `no_food_after` | no meal or snack after `time` (clock where eaten) | `time` HH:MM |
+| `water_before_noon` | ≥ `ml` water logged before 12:00 | `ml` 50-3000 |
+| `veg_lunch_dinner` | every lunch and dinner is at least a quarter vegetables | — |
+| `no_dessert` | no meal logged as `Dessert` (after `time`, if set) | `time` HH:MM or `null` |
+| `daily_checkin` | the daily check-in was filled in | — |
+
+`GET /api/habits?days=28` (7-56) →
+
+```json
+{ "habits": [{ "key": "protein_breakfast", "enabled": true, "target_days": 5, "grams": 25 }, …],
+  "updated_at": "…", "updated_by": "dietitian",
+  "definitions": [{ "key": "…", "description": "…", "defaults": {…} }],
+  "last_7_days": [{ "key": "protein_breakfast", "label": "Protein at breakfast ≥ 25 g",
+                    "target_days": 5, "hits": 4, "misses": 3, "no_data": 0, "met": false,
+                    "days": [{ "date": "2026-11-29", "done": true }, …],
+                    "streak": 2, "streak_open_ended": false }] }
+```
+
+`done` is `null` for a day that can't be judged (no estimate yet, today
+still open). `met` is `null` while the window is in progress and the
+target is still reachable. The same `habits` list is in the week review.
+
+`PUT /api/habits` `{ "habits": [{ "key": "no_food_after", "enabled": true, "target_days": 5, "time": "20:30" }], "reason": "…" }`
+changes only the habits sent (dietitian or owner; the agent key can't).
+The other side is notified and a `habits.changed` event is emitted.
+
+Coach the streak, not the misses: "3 days in a row with protein at
+breakfast; one more and you beat last week".
+
+## Medications and supplements: `/api/medications`
+
+Some medicines change appetite and weight (GLP-1s, steroids, some
+antidepressants), so the dietitian reads the food log against them.
+
+- `GET /api/medications` → `{ medications: [{ id, name, kind, dose, schedule, started_on, ended_on, notes, created_by, created_at, updated_at }] }`, newest start first.
+- `POST /api/medications` (owner or agent):
+
+```json
+{ "name": "Mounjaro", "kind": "medication", "dose": "5 mg", "schedule": "weekly",
+  "started_on": "2026-09-01", "ended_on": "2026-11-14", "notes": "appetite much lower" }
+```
+
+  `kind` is `medication` or `supplement` (default `medication`);
+  `ended_on: null` = still taking it. The dietitian is notified.
+- `PATCH /api/medications/:id` (e.g. `{ "ended_on": "2026-12-06" }` when
+  stopped), `DELETE /api/medications/:id` (owner; not the agent key).
+
+Week review days carry `medications` (names active that day) and the
+review lists the courses that overlap it. Log what the owner mentions;
+don't advise on medicines.
+
+## Nudge rules: `GET /api/nudges`, `PUT /api/nudges`
+
+Server-side reminders, checked every hour in the owner's zone. Each fires
+at most once a day after its time: the owner's devices get a push and a
+`nudge.fired` event goes out (so an agent listening on a webhook can follow
+up in its own words). **All are off by default.**
+
+| kind | fires when, after `time` | extra |
+| --- | --- | --- |
+| `no_meal_by` | no meal logged today | — |
+| `water_below_by` | water today is under `ml` | `ml` 100-5000 |
+| `no_weigh_in` | no weigh-in for `days` days | `days` 1-60 |
+| `no_checkin_by` | no check-in today | — |
+
+`GET` → `{ rules: [{ kind, enabled, time, ml?, days?, label }] }`.
+`PUT` `{ "rules": [{ "kind": "water_below_by", "enabled": true, "time": "16:00", "ml": 1200 }] }`
+changes only the rules sent (owner or dietitian; the agent key can't).
+
 ## Daily check-in
 
 One record per local day. The dietitian sees these next to the food diary,
@@ -145,5 +223,9 @@ answers beside phone `sleep_h` and `steps`, `intake_kcal` (+
   meals → next-night sleep quality; alcohol → next-day energy; steps → mood.
 - `repeated_symptoms`: symptoms on 3+ days (`name`, `days`, `dates`); a
   symptom on 3+ days in a review window is also an attention flag.
+
+- `medications`: courses overlapping the period (`name`, `kind`, `dose`,
+  `started_on`, `ended_on`); each day also lists the ones active then.
+  Read appetite and cravings against these dates.
 
 These are hints to ask about, not causes. Mention one at most, as a question.

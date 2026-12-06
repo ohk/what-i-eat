@@ -172,6 +172,66 @@ export function WeekPrintPage() {
         </>
       )}
 
+      {review.summary.logging && review.summary.logging.days > 0 && (
+        <>
+          <H>Logging adherence</H>
+          <p>
+            {review.summary.logging.pct}% — {review.summary.logging.logged} logged + {review.summary.logging.skipped} skipped of{" "}
+            {review.summary.logging.expected} expected meals ({review.summary.logging.expected_per_day}/day), {review.summary.logging.missing} missing.
+          </p>
+        </>
+      )}
+
+      {review.habits && review.habits.length > 0 && (
+        <>
+          <H>Habits</H>
+          <table>
+            <thead>
+              <tr>
+                <th>Habit</th>
+                {days.map((d) => (
+                  <th key={d.date}>{weekday(d.date)}</th>
+                ))}
+                <th>Done</th>
+                <th>Streak</th>
+              </tr>
+            </thead>
+            <tbody>
+              {review.habits.map((h) => (
+                <tr key={h.key}>
+                  <td>{h.label}</td>
+                  {days.map((d) => {
+                    const x = h.days.find((y) => y.date === d.date)?.done;
+                    return (
+                      <td key={d.date} className={x === true ? "text-emerald-700" : x === false ? "text-red-700" : "text-neutral-400"}>
+                        {x === true ? "✓" : x === false ? "✗" : "–"}
+                      </td>
+                    );
+                  })}
+                  <td className="font-semibold">
+                    {h.hits}/{h.target_days}
+                  </td>
+                  <td>{h.streak}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {review.medications && review.medications.length > 0 && (
+        <>
+          <H>Medications & supplements</H>
+          {review.medications.map((m) => (
+            <p key={m.id}>
+              <span className="font-medium">{m.name}</span>
+              {m.dose ? ` ${m.dose}` : ""} · {m.started_on} → {m.ended_on ?? "ongoing"}
+              {m.notes ? ` · ${m.notes}` : ""}
+            </p>
+          ))}
+        </>
+      )}
+
       {review.attention.length > 0 && (
         <>
           <H>Needs attention</H>
@@ -291,6 +351,7 @@ export function WeekPrintPage() {
                       {m.nutrition_source && m.nutrition_source !== "ai" ? ` (corrected by ${m.nutrition_source})` : ""}
                       {m.confidence === "low" ? " (low confidence)" : ""}
                       {m.shared ? ` (shared dish, ${Math.round(m.shared.share_pct)}%)` : ""}
+                      {m.estimate_source === "barcode" ? " (from label)" : m.labels?.length ? ` (+${m.labels.length} packaged from label)` : ""}
                     </span>
                   )}
                 </p>

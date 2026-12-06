@@ -17,6 +17,9 @@ import { FoodDiary, mealRefs } from "@/components/review/FoodDiary";
 import { dayDate } from "@/components/review/format";
 import { GoalsEditor } from "@/components/review/GoalsEditor";
 import { MealPlanEditor, PlanAdherence } from "@/components/review/MealPlan";
+import { HabitsCard, HabitsEditor } from "@/components/review/Habits";
+import { PortionLibrary } from "@/components/review/Portions";
+import { LoggingAdherenceCard, MedicationsBrief } from "@/components/review/Adherence";
 import { MealDetailDialog, PlateBar, type MealRef } from "@/components/review/MealDetail";
 import {
   AttentionList,
@@ -48,6 +51,7 @@ import {
   getWeekReview,
   reanalyzeMeals,
   saveWeekNote,
+  generateNoteDraft,
   type AttentionItem,
   type WeekAiSummary,
   type WeekMealReview,
@@ -225,7 +229,30 @@ function WeekNoteCard({
   const saved = review.review.dietitian_note ?? "";
   const [draft, setDraft] = useState(saved);
   const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [aiDraft, setAiDraft] = useState<{ text: string; at: string } | null>(
+    review.review.note_draft && review.review.note_draft_at ? { text: review.review.note_draft, at: review.review.note_draft_at } : null,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(
+    () => setAiDraft(review.review.note_draft && review.review.note_draft_at ? { text: review.review.note_draft, at: review.review.note_draft_at } : null),
+    [review.review.note_draft, review.review.note_draft_at],
+  );
+
+  async function makeDraft() {
+    setDrafting(true);
+    setError(null);
+    try {
+      const d = await generateNoteDraft(review.week_start);
+      setAiDraft({ text: d.note_draft, at: d.note_draft_at });
+      if (!draft.trim()) setDraft(d.note_draft);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not draft");
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   useEffect(() => setDraft(saved), [saved, review.week_start]);
 
@@ -261,9 +288,23 @@ function WeekNoteCard({
           placeholder="What went well, what to change next week… The client's agent reads this."
           className="min-h-[120px] rounded-xl border-0 bg-muted"
         />
+        {aiDraft && draft.trim() !== aiDraft.text.trim() && (
+          <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 p-3 text-sm">
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-primary">
+              <Sparkles className="h-3.5 w-3.5" /> AI draft · {formatDistanceToNow(parseISO(aiDraft.at), { addSuffix: true })} · only you see this
+            </p>
+            <p className="line-clamp-4 whitespace-pre-wrap text-muted-foreground">{aiDraft.text}</p>
+            <Button size="sm" variant="secondary" className="mt-2 h-7 rounded-full text-xs" onClick={() => setDraft(aiDraft.text)}>
+              Use this draft
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" className="rounded-full" disabled={saving || draft.trim() === saved.trim()} onClick={save}>
             {saving ? "Saving…" : "Save feedback"}
+          </Button>
+          <Button size="sm" variant="ghost" className="gap-1 rounded-full" disabled={drafting} onClick={makeDraft}>
+            <Sparkles className="h-3.5 w-3.5" /> {drafting ? "Drafting…" : aiDraft ? "New AI draft" : "Draft with AI"}
           </Button>
           {review.review.dietitian_note_updated_at && (
             <p className="text-xs text-muted-foreground">
@@ -542,8 +583,16 @@ export function WeekReviewPage() {
         <>
           <GoalsEditor onSaved={() => setReloadKey((k) => k + 1)} />
           <section className="mt-8">
+            <p className="section-label">Habits (streak goals)</p>
+            <HabitsEditor onSaved={() => setReloadKey((k) => k + 1)} />
+          </section>
+          <section className="mt-8">
             <p className="section-label">Meal plan</p>
             <MealPlanEditor onSaved={() => setReloadKey((k) => k + 1)} />
+          </section>
+          <section className="mt-8">
+            <p className="section-label">Portion library</p>
+            <PortionLibrary />
           </section>
         </>
       ) : tab === "trends" ? (
@@ -571,6 +620,12 @@ export function WeekReviewPage() {
                 <GoalScorecard review={review} />
               </InsetSection>
 
+              {review.habits && review.habits.length > 0 && (
+                <InsetSection label="Habits · days done and streaks">
+                  <HabitsCard habits={review.habits} />
+                </InsetSection>
+              )}
+
               {review.plan && review.plan.templates.length + review.plan.favour.length + review.plan.limit.length > 0 && (
                 <InsetSection label="Meal plan · last 7 days">
                   <PlanAdherence
@@ -591,6 +646,19 @@ export function WeekReviewPage() {
                   <AiDetails summary={review.review.ai_summary} />
                 </InsetSection>
               </div>
+
+              {review.summary.logging && review.summary.logging.days > 0 && (
+                <div className="grid gap-x-5 lg:grid-cols-2">
+                  <InsetSection label="Logging adherence">
+                    <LoggingAdherenceCard logging={review.summary.logging} />
+                  </InsetSection>
+                  {review.medications && review.medications.length > 0 && (
+                    <InsetSection label="Medications & supplements">
+                      <MedicationsBrief meds={review.medications} />
+                    </InsetSection>
+                  )}
+                </div>
+              )}
 
               <section className="mb-5">
                 <p className="section-label">Key numbers · daily averages vs previous 7 days</p>

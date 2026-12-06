@@ -1,4 +1,5 @@
 import { WeekPrintPage } from "./pages/WeekPrint";
+import { MenuAdvicePage } from "./pages/MenuAdvice";
 import "@fontsource-variable/inter";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,6 +48,7 @@ function AppRoutes() {
           <Route path="/review" element={<WeekReviewPage />} />
           <Route path="/report" element={<Navigate to="/review" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/menu" element={<MenuAdvicePage />} />
         </Route>
         <Route
           path="/review/print"

@@ -3,7 +3,7 @@ import { notifyRole } from "../lib/reminders";
 import type { Env, Role } from "../types";
 import { actorOf, getAccessKey, validateKey } from "../lib/auth";
 import { emitEvent } from "../lib/events";
-import { generateAndStoreSummary } from "../lib/daily-jobs";
+import { generateAndStoreSummary, generateAndStoreNoteDraft } from "../lib/daily-jobs";
 import { getLatestInBodyBefore } from "../lib/inbody-db";
 import {
   buildTrends,
@@ -212,7 +212,23 @@ async function resolveWeek(
  */
 reports.get("/week", async (c) => {
   const { weekStart, tz } = await resolveWeek(c.env, c.req.query("start"), c.req.query("tz"), c.req.header("X-Timezone"));
-  return c.json(await buildWeekReview(c.env, weekStart, tz));
+  const review = await buildWeekReview(c.env, weekStart, tz);
+  // The note draft is the dietitian's working copy; she stays the author.
+  if (c.get("role") !== "dietitian") {
+    review.review.note_draft = null;
+    review.review.note_draft_at = null;
+  }
+  return c.json(review);
+});
+
+/** POST /api/reports/week/note-draft { start } (dietitian) — AI draft of her weekly note; not sent until she saves it. */
+reports.post("/week/note-draft", async (c) => {
+  if (c.get("role") !== "dietitian") return c.json({ error: "The note draft is for the dietitian" }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as { start?: string; tz?: string };
+  const { weekStart, tz } = await resolveWeek(c.env, body.start, body.tz, c.req.header("X-Timezone"));
+  const result = await generateAndStoreNoteDraft(c.env, weekStart, tz, "dietitian");
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  return c.json(result);
 });
 
 /** PUT /api/reports/week/note { start, note } — dietitian's weekly feedback. */

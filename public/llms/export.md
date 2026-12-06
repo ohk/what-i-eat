@@ -5,12 +5,28 @@
 - `GET /api/export` → everything as one JSON document: meals (with analysis
   and photo metadata), InBody, water, comments, daily check-ins, health
   metrics, workouts, goals, goal history, visits, weekly reviews (notes,
-  summaries, reflections), location history and settings. Use for backups or
-  long-range analysis.
+  summaries, reflections), medications, the portion library, packaged
+  foods, location history and settings. Use for long-range analysis.
 - `GET /api/export?format=csv&table=meals` → one table as CSV. `table`:
   `meals`, `photos`, `inbody`, `water`, `comments`, `checkins`, `health`,
   `workouts`, `goals`, `goal_changes`, `visits`, `weekly_reviews`,
-  `locations`, `settings`.
+  `medications`, `food_portions`, `food_products`, `locations`, `settings`.
+
+## Automatic backups: `/api/backups` (owner role)
+
+Every night at 03:00 (owner's zone) the same JSON export is stored gzipped
+as `YYYY-MM-DD.json.gz`. Kept: the last 14 days plus the first backup of
+each month for 12 months. Photos stay in storage and are not in the file.
+
+- `GET /api/backups` → `{ backups: [{ name, date, bytes, uploaded }] }`,
+  newest first.
+- `POST /api/backups` → makes one now (replaces today's) → `201`
+  `{ name, date, bytes, uploaded }`.
+- `GET /api/backups/:name` → the `.json.gz` file.
+
+Backups live on the same Cloudflare account as the app, so they protect
+against mistakes, not against losing the account. Remind the owner to
+download one now and then (Settings → Automatic backups).
 
 ## Travel history
 

@@ -20,12 +20,15 @@ import { runDailyJobs } from "./lib/daily-jobs";
 import inbox from "./routes/inbox";
 import visits from "./routes/visits";
 import { audit, energy, events, plan, status } from "./routes/ops";
+import { backups, drafts, foods, habits, medications, menu, nudges, webhooks } from "./routes/platform";
+import { flushWebhooks } from "./lib/webhooks";
 
 const app = new Hono<{ Bindings: Env; Variables: { actor?: Actor } }>();
 
 /** Writes the agent key may not make (it acts as the owner otherwise). */
 const AGENT_DENY: { methods: string[]; path: RegExp; why: string }[] = [
-  { methods: ["DELETE"], path: /.*/, why: "The agent can't delete records; the owner can undo from the app." },
+  // Its own drafts are the exception: discarding one is how it says "never mind".
+  { methods: ["DELETE"], path: /^(?!\/api\/meals\/drafts\/).*/, why: "The agent can't delete records; the owner can undo from the app." },
   { methods: ["PUT", "POST", "PATCH"], path: /^\/api\/goals/, why: "Goals are set by the owner or dietitian." },
   { methods: ["PUT"], path: /^\/api\/energy\/target/, why: "The weight target is set by the owner or dietitian." },
   { methods: ["PUT", "POST", "PATCH"], path: /^\/api\/plan/, why: "The meal plan is set by the dietitian or owner." },
@@ -33,6 +36,10 @@ const AGENT_DENY: { methods: string[]; path: RegExp; why: string }[] = [
   { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/meals\/[^/]+\/nutrition/, why: "Nutrition corrections are for the dietitian or owner." },
   { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/visits/, why: "Visits are logged by the dietitian." },
   { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/push/, why: "Push subscriptions belong to devices." },
+  { methods: ["PUT"], path: /^\/api\/habits/, why: "Habit goals are set by the dietitian or owner." },
+  { methods: ["PUT"], path: /^\/api\/nudges/, why: "Nudge rules are set by the owner or dietitian." },
+  { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/webhooks/, why: "Webhooks are set up by the owner or dietitian." },
+  { methods: ["PATCH"], path: /^\/api\/foods\/portions/, why: "Portions are approved/edited by the dietitian; suggest a new one with POST." },
 ];
 
 const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -63,6 +70,8 @@ app.use("/api/*", async (c, next) => {
   }
   await next();
   if (!write || !actor || c.res.status === 401) return;
+  // Push new events to webhooks right after the write that caused them.
+  c.executionCtx.waitUntil(flushWebhooks(c.env));
   const ref = c.req.path.match(/^\/api\/[a-z]+\/([0-9a-f-]{36})/)?.[1] ?? null;
   c.executionCtx.waitUntil(
     c.env.DB.prepare("INSERT INTO audit_log (at, actor, method, path, status, run_id, ref_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -72,6 +81,8 @@ app.use("/api/*", async (c, next) => {
   );
 });
 
+app.route("/api/meals/drafts", drafts);
+app.route("/api/meals/menu-advice", menu);
 app.route("/api/meals", meals);
 app.route("/api/photos", photos);
 app.route("/api/inbody", inbody);
@@ -92,6 +103,12 @@ app.route("/api/audit", audit);
 app.route("/api/status", status);
 app.route("/api/energy", energy);
 app.route("/api/plan", plan);
+app.route("/api/foods", foods);
+app.route("/api/medications", medications);
+app.route("/api/habits", habits);
+app.route("/api/nudges", nudges);
+app.route("/api/webhooks", webhooks);
+app.route("/api/backups", backups);
 
 export default {
   fetch: app.fetch,
@@ -100,10 +117,14 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(sendMealReminders(env));
-    // Failed or never-run meal analyses are retried with backoff.
-    ctx.waitUntil(retryPendingAnalyses(env));
-    // Owner-local daily jobs: AI week summary, attention + check-in events, pruning.
-    ctx.waitUntil(runDailyJobs(env));
+    ctx.waitUntil(
+      Promise.allSettled([
+        sendMealReminders(env),
+        // Failed or never-run meal analyses are retried with backoff.
+        retryPendingAnalyses(env),
+        // Owner-local jobs: AI summary + note draft, backups, nudges, attention/check-in events, pruning.
+        runDailyJobs(env),
+      ]).then(() => flushWebhooks(env)),
+    );
   },
 };

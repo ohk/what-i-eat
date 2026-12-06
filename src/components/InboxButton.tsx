@@ -1,5 +1,5 @@
 import { formatDistanceToNow, parseISO } from "date-fns";
-import { Bell, ClipboardList, MessageCircle, NotebookPen, Scale, Target, UtensilsCrossed } from "lucide-react";
+import { Bell, ClipboardList, Flame, MessageCircle, NotebookPen, Pill, Scale, Target, UtensilsCrossed, Weight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,9 @@ const ICON: Record<InboxItem["type"], typeof Bell> = {
   nutrition_correction: UtensilsCrossed,
   goal_change: Target,
   plan_change: ClipboardList,
+  habits_change: Flame,
+  portion: Weight,
+  medication: Pill,
   visit: Scale,
 };
 

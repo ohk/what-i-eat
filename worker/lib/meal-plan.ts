@@ -132,7 +132,7 @@ export interface PlanReview {
   updated_by: string | null;
 }
 
-const fold = (s: string) => s.toLocaleLowerCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i");
+export const fold = (s: string) => s.toLocaleLowerCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i");
 
 export function targetsText(t: MealTemplate): string {
   return [

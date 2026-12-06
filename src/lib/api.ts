@@ -37,6 +37,8 @@ export interface Meal {
   portion_pct?: number | null;
   share_pct?: number | null;
   servings_total?: number | null;
+  /** Packaged foods from barcodes: JSON [{ barcode, name, grams, kcal, … }] (0.26+). */
+  label_items?: string | null;
   /** owner | dietitian | agent (null before 0.24). */
   created_by?: string | null;
   created_at: string;
@@ -696,7 +698,9 @@ export interface WeekMealReview {
   late: boolean;
   meal_type: string;
   skipped: boolean;
-  estimate_source?: "photo" | "text" | null;
+  estimate_source?: "photo" | "text" | "barcode" | null;
+  labels?: { name: string; grams: number; kcal: number }[];
+  personal_portions?: string[];
   confidence?: "low" | "medium" | "high" | null;
   portions?: { item: string; grams: number }[];
   assumptions?: string | null;
@@ -801,6 +805,9 @@ export interface WeekDayReview {
   skipped_meals: number;
   /** null = no water logged that day (missing, not 0). */
   water_ml: number | null;
+  water_by_noon_ml?: number | null;
+  /** Medication / supplement courses active that day. */
+  medications?: string[];
   first_meal: string | null;
   last_meal: string | null;
   eating_window_h: number | null;
@@ -895,6 +902,18 @@ export interface WeekSummary {
   };
   goal_score: { met: number; evaluated: number; no_data: number; pct: number | null };
   meals_unanalyzed: number;
+  logging?: LoggingAdherence;
+}
+
+export interface LoggingAdherence {
+  expected_per_day: number;
+  days: number;
+  expected: number;
+  logged: number;
+  skipped: number;
+  missing: number;
+  pct: number | null;
+  by_day: { date: string; logged: number; skipped: number; missing: number }[];
 }
 
 export interface GoalWeek {
@@ -962,6 +981,8 @@ export interface WeekReview {
   summary: WeekSummary;
   goals: GoalWeek[];
   plan?: PlanReview | null;
+  habits?: HabitWeek[];
+  medications?: MedicationBrief[];
   attention: AttentionItem[];
   previous: { week_start: string; summary: WeekSummary; body: WeekBody } | null;
   top_items: { name: string; count: number }[];
@@ -973,6 +994,9 @@ export interface WeekReview {
     ai_summary_at: string | null;
     client_reflection: ClientReflection | null;
     client_reflection_at: string | null;
+    /** Dietitian only: AI draft of her note. */
+    note_draft?: string | null;
+    note_draft_at?: string | null;
   };
 }
 
@@ -1080,7 +1104,7 @@ export async function reanalyzeMeals(opts: { from?: string; to?: string; limit?:
 }
 
 export interface InboxItem {
-  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "visit";
+  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "habits_change" | "portion" | "medication" | "visit";
   id: string;
   at: string;
   by: Role;
@@ -1413,9 +1437,289 @@ export interface CheckinTrends {
   checkin_days: number;
   patterns: { x: string; y: string; lag: 0 | 1; n: number; r: number; strength: "weak" | "moderate" | "strong"; sentence: string }[];
   repeated_symptoms: { name: string; days: number; dates: string[] }[];
+  medications?: { name: string; kind: string; dose: string | null; started_on: string; ended_on: string | null }[];
   note: string;
 }
 
 export async function getCheckinTrends(days = 28): Promise<CheckinTrends> {
   return apiFetch(`/api/checkins/trends?days=${days}`);
+}
+
+// ---- 0.26: habits, portions, barcodes, drafts, menu, medications, nudges, webhooks, backups ----
+
+export type HabitKey = "protein_breakfast" | "no_food_after" | "water_before_noon" | "veg_lunch_dinner" | "no_dessert" | "daily_checkin";
+
+export interface Habit {
+  key: HabitKey;
+  enabled: boolean;
+  target_days: number;
+  grams?: number;
+  time?: string | null;
+  ml?: number;
+}
+
+export interface HabitWeek {
+  key: HabitKey;
+  label: string;
+  description: string;
+  target_days: number;
+  hits: number;
+  misses: number;
+  no_data: number;
+  met: boolean | null;
+  days: { date: string; done: boolean | null }[];
+  streak: number;
+  streak_open_ended: boolean;
+}
+
+export interface HabitsResponse {
+  habits: Habit[];
+  updated_at: string | null;
+  updated_by: string | null;
+  definitions: { key: HabitKey; description: string; defaults: Partial<Habit> }[];
+  last_7_days: HabitWeek[];
+}
+
+export async function getHabits(): Promise<HabitsResponse> {
+  return apiFetch("/api/habits");
+}
+
+export async function saveHabits(habits: Habit[], reason?: string): Promise<HabitsResponse> {
+  return apiFetch("/api/habits", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ habits, reason }) });
+}
+
+export interface FoodPortion {
+  id: string;
+  name: string;
+  aliases: string[];
+  grams: number;
+  kcal: number | null;
+  protein_g: number | null;
+  carb_g: number | null;
+  fat_g: number | null;
+  fiber_g: number | null;
+  notes: string | null;
+  status: "suggested" | "approved";
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  updated_at: string;
+}
+
+export type FoodPortionInput = Partial<Pick<FoodPortion, "name" | "aliases" | "grams" | "kcal" | "protein_g" | "carb_g" | "fat_g" | "fiber_g" | "notes">> & { status?: "approved" | "suggested" };
+
+export async function getPortions(): Promise<FoodPortion[]> {
+  return (await apiFetch<{ portions: FoodPortion[] }>("/api/foods/portions")).portions;
+}
+
+export async function createPortion(p: FoodPortionInput & { source_meal_id?: string }): Promise<FoodPortion> {
+  return apiFetch("/api/foods/portions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+}
+
+export async function updatePortion(id: string, p: FoodPortionInput): Promise<FoodPortion> {
+  return apiFetch(`/api/foods/portions/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+}
+
+export async function deletePortion(id: string): Promise<void> {
+  await apiFetch(`/api/foods/portions/${id}`, { method: "DELETE" });
+}
+
+export interface FoodProduct {
+  barcode: string;
+  name: string | null;
+  brand: string | null;
+  per_100g: { kcal: number | null; protein_g: number | null; carb_g: number | null; fat_g: number | null; fiber_g: number | null; sugar_g: number | null; sodium_mg: number | null; nova_group?: number | null };
+  serving_g: number | null;
+  quantity: string | null;
+  image_url: string | null;
+  source: "openfoodfacts" | "manual";
+}
+
+export async function lookupBarcode(code: string): Promise<FoodProduct> {
+  return apiFetch(`/api/foods/barcode/${encodeURIComponent(code)}`);
+}
+
+export async function saveBarcodeProduct(code: string, p: { name: string; brand?: string | null; serving_g?: number | null; per_100g: Partial<FoodProduct["per_100g"]> }): Promise<FoodProduct> {
+  return apiFetch(`/api/foods/barcode/${encodeURIComponent(code)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+}
+
+export interface LabelItemInput {
+  barcode: string;
+  grams?: number;
+  servings?: number;
+}
+
+export async function setMealLabels(mealId: string, items: LabelItemInput[]): Promise<Meal> {
+  return apiFetch(`/api/meals/${mealId}/labels`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
+}
+
+export interface MealDraft {
+  id: string;
+  meal: { eaten_at: string; meal_type: string; user_notes: string | null; context: MealContextInput; place: { tz?: string; city?: string | null } };
+  photos: { id: string; url: string; photo_taken_at: string }[];
+  question: string | null;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export async function getDrafts(): Promise<MealDraft[]> {
+  return (await apiFetch<{ drafts: MealDraft[] }>("/api/meals/drafts")).drafts;
+}
+
+export async function confirmDraft(id: string, patch: Record<string, unknown> = {}): Promise<Meal> {
+  return apiFetch(`/api/meals/drafts/${id}/confirm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+}
+
+export async function discardDraft(id: string): Promise<void> {
+  await apiFetch(`/api/meals/drafts/${id}`, { method: "DELETE" });
+}
+
+/** Fetches an authenticated image (draft photos) as an object URL. */
+export async function fetchImageUrl(path: string): Promise<string> {
+  const key = getAccessKey();
+  const res = await fetch(path, { headers: key ? { "X-Access-Key": key } : {} });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return URL.createObjectURL(await res.blob());
+}
+
+export interface MenuDish {
+  name: string;
+  translation: string | null;
+  est_kcal: number | null;
+  est_protein_g: number | null;
+  veg_rich: boolean;
+  heavy: boolean;
+  fit: "good" | "ok" | "poor";
+  why: string;
+}
+
+export interface MenuAdvice {
+  restaurant: string | null;
+  pick: { name: string; why: string; tweak: string | null } | null;
+  dishes: MenuDish[];
+  avoid: string[];
+  caveats: string | null;
+  context: { local_time: string; meal_type: string; eaten_today: { kcal: number; protein_g: number; meals: number }; targets: string[] };
+}
+
+export async function getMenuAdvice(form: FormData): Promise<MenuAdvice> {
+  return apiFetch("/api/meals/menu-advice", { method: "POST", body: form });
+}
+
+export interface Medication {
+  id: string;
+  name: string;
+  kind: "medication" | "supplement";
+  dose: string | null;
+  schedule: string | null;
+  started_on: string;
+  ended_on: string | null;
+  notes: string | null;
+  created_by?: string | null;
+}
+
+export type MedicationBrief = Pick<Medication, "id" | "name" | "kind" | "dose" | "schedule" | "started_on" | "ended_on" | "notes">;
+
+export type MedicationInput = Partial<Omit<Medication, "id" | "created_by">>;
+
+export async function getMedications(): Promise<Medication[]> {
+  return (await apiFetch<{ medications: Medication[] }>("/api/medications")).medications;
+}
+
+export async function createMedication(m: MedicationInput): Promise<Medication> {
+  return apiFetch("/api/medications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
+}
+
+export async function updateMedication(id: string, m: MedicationInput): Promise<Medication> {
+  return apiFetch(`/api/medications/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
+}
+
+export async function deleteMedication(id: string): Promise<void> {
+  await apiFetch(`/api/medications/${id}`, { method: "DELETE" });
+}
+
+export type NudgeKind = "no_meal_by" | "water_below_by" | "no_weigh_in" | "no_checkin_by";
+
+export interface NudgeRule {
+  kind: NudgeKind;
+  enabled: boolean;
+  time: string;
+  ml?: number;
+  days?: number;
+  label?: string;
+}
+
+export async function getNudges(): Promise<NudgeRule[]> {
+  return (await apiFetch<{ rules: NudgeRule[] }>("/api/nudges")).rules;
+}
+
+export async function saveNudges(rules: NudgeRule[]): Promise<NudgeRule[]> {
+  return (await apiFetch<{ rules: NudgeRule[] }>("/api/nudges", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rules }) })).rules;
+}
+
+export interface Webhook {
+  id: string;
+  url: string;
+  events: string[] | null;
+  description: string | null;
+  active: boolean;
+  last_seq: number;
+  failures: number;
+  last_status: number | null;
+  last_error: string | null;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  created_at: string;
+}
+
+export async function getWebhooks(): Promise<Webhook[]> {
+  return (await apiFetch<{ webhooks: Webhook[] }>("/api/webhooks")).webhooks;
+}
+
+export async function createWebhook(w: { url: string; events?: string[] | null; description?: string }): Promise<Webhook & { secret: string }> {
+  return apiFetch("/api/webhooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(w) });
+}
+
+export async function updateWebhook(id: string, w: { active?: boolean; events?: string[] | null }): Promise<Webhook> {
+  return apiFetch(`/api/webhooks/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(w) });
+}
+
+export async function deleteWebhook(id: string): Promise<void> {
+  await apiFetch(`/api/webhooks/${id}`, { method: "DELETE" });
+}
+
+export async function testWebhook(id: string): Promise<{ ok: boolean; status: number; error: string | null }> {
+  return apiFetch(`/api/webhooks/${id}/test`, { method: "POST" });
+}
+
+export interface BackupInfo {
+  name: string;
+  date: string;
+  bytes: number;
+  uploaded: string;
+}
+
+export async function getBackups(): Promise<BackupInfo[]> {
+  return (await apiFetch<{ backups: BackupInfo[] }>("/api/backups")).backups;
+}
+
+export async function createBackup(): Promise<BackupInfo> {
+  return apiFetch("/api/backups", { method: "POST" });
+}
+
+export async function downloadBackup(name: string): Promise<void> {
+  const key = getAccessKey();
+  const res = await fetch(`/api/backups/${name}`, { headers: key ? { "X-Access-Key": key } : {} });
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `what-i-eat-${name}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export async function generateNoteDraft(start?: string): Promise<{ note_draft: string; note_draft_at: string }> {
+  return apiFetch("/api/reports/week/note-draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ start }) });
 }

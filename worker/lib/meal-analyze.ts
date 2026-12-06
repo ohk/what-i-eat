@@ -1,5 +1,6 @@
 import { parseJsonBlock } from "./inbody-fields";
 import { isHeicMimeType } from "./image-mime";
+import type { LabelItem } from "./barcode";
 
 // Kimi K2.6 was deprecated on Workers AI on 2026-11-20; Gemma 4 is the
 // vision model already proven on InBody scans in this app.
@@ -66,8 +67,12 @@ export interface MealAnalysis {
   assumptions?: string;
   /** How sure the estimate is (0.24+); text-only estimates are always "low". */
   confidence?: "low" | "medium" | "high";
-  /** What the estimate was made from (0.24+; older analyses are photo). */
-  source?: "photo" | "text";
+  /** What the estimate was made from (0.24+; older analyses are photo). "barcode" = labels only. */
+  source?: "photo" | "text" | "barcode";
+  /** Packaged foods added from their labels (0.26+); included in every total. */
+  labels?: LabelItem[];
+  /** Portion-library entries the estimate matched (0.26+). */
+  personal_portions?: string[];
   /**
    * Shared family-style dish (0.25+): the model estimated the whole dish and
    * every amount above is scaled to this person's share. `whole` keeps the
@@ -104,7 +109,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function bytesToDataUri(bytes: Uint8Array, mimeType: string): string {
+export function bytesToDataUri(bytes: Uint8Array, mimeType: string): string {
   return `data:${mimeType};base64,${bytesToBase64(bytes)}`;
 }
 
@@ -294,16 +299,17 @@ export function applyShare(whole: MealAnalysis, s: ShareInfo): MealAnalysis {
   return out;
 }
 
-function buildAnalysisUserText(userNotes?: string | null, share?: ShareInfo | null): string {
+function buildAnalysisUserText(userNotes?: string | null, share?: ShareInfo | null, context?: string | null): string {
+  const ctx = context ? `\n\n${context}` : "";
   if (share) {
     const notes = userNotes?.trim();
-    return `Analyze this meal and return only the JSON object.\n\n${sharedInstruction(share)}${notes ? `\n\nUser notes:\n${notes}` : ""}`;
+    return `Analyze this meal and return only the JSON object.\n\n${sharedInstruction(share)}${ctx}${notes ? `\n\nUser notes:\n${notes}` : ""}`;
   }
   const trimmed = userNotes?.trim();
   if (!trimmed) {
-    return "Analyze this meal and return only the JSON object.";
+    return `Analyze this meal and return only the JSON object.${ctx}`;
   }
-  return `Analyze this meal and return only the JSON object.
+  return `Analyze this meal and return only the JSON object.${ctx}
 
 User notes (authoritative — only count food actually consumed; exclude anything they skipped or did not eat):
 ${trimmed}`;
@@ -314,6 +320,7 @@ async function runMealVisionAnalysis(
   images: MealAnalysisImage[],
   userNotes?: string | null,
   share?: ShareInfo | null,
+  context?: string | null,
 ): Promise<string> {
   const userContent = [
     ...images.map((img) => ({
@@ -325,7 +332,7 @@ async function runMealVisionAnalysis(
     })),
     {
       type: "text" as const,
-      text: buildAnalysisUserText(userNotes, share),
+      text: buildAnalysisUserText(userNotes, share, context),
     },
   ];
 
@@ -349,13 +356,14 @@ export async function analyzeMealPhotos(
   images: MealAnalysisImage[],
   userNotes?: string | null,
   share?: ShareInfo | null,
+  context?: string | null,
 ): Promise<MealAnalysis> {
   const usable = images.filter((img) => !isHeicMimeType(img.mimeType));
   if (!usable.length) {
     throw new Error("No analyzable photos found for this meal.");
   }
 
-  const raw = await runMealVisionAnalysis(ai, usable, userNotes, share);
+  const raw = await runMealVisionAnalysis(ai, usable, userNotes, share, context);
   if (!raw) {
     throw new Error("AI returned no content. Try again.");
   }
@@ -370,13 +378,13 @@ export async function analyzeMealPhotos(
 }
 
 /** Estimate from the user's description alone (no photo); confidence is always "low". */
-export async function analyzeMealText(ai: Ai, description: string, share?: ShareInfo | null): Promise<MealAnalysis> {
+export async function analyzeMealText(ai: Ai, description: string, share?: ShareInfo | null, context?: string | null): Promise<MealAnalysis> {
   const response = (await ai.run(MEAL_VISION_MODEL, {
     messages: [
       { role: "system", content: MEAL_TEXT_PROMPT },
       {
         role: "user",
-        content: `Estimate this meal and return only the JSON object.${share ? `\n\n${sharedInstruction(share)}` : ""}\n\nWhat the user ate (authoritative; exclude anything they say they skipped):\n${description.trim()}`,
+        content: `Estimate this meal and return only the JSON object.${share ? `\n\n${sharedInstruction(share)}` : ""}${context ? `\n\n${context}` : ""}\n\nWhat the user ate (authoritative; exclude anything they say they skipped):\n${description.trim()}`,
       },
     ],
     response_format: { type: "json_object" },

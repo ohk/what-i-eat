@@ -5,6 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { AuthPhoto } from "@/components/AuthPhoto";
 import { MealContextChips } from "@/components/MealContextChips";
+import { PackagedFoods, type PackagedItem } from "@/components/PackagedFoods";
 import { MealTypePicker } from "@/components/MealTypePicker";
 import { PhotoViewer, type PhotoViewerItem } from "@/components/PhotoViewer";
 import {
@@ -29,6 +30,7 @@ import {
   analyzeMeal,
   browserTimeZone,
   createMeal,
+  setMealLabels,
   deleteMeal,
   deletePhoto,
   getMeal,
@@ -65,6 +67,8 @@ export function MealFormPage() {
   const [mealType, setMealType] = useState("Breakfast");
   const [userNotes, setUserNotes] = useState("");
   const [context, setContext] = useState<MealContextInput>({});
+  const [packaged, setPackaged] = useState<PackagedItem[]>([]);
+  const [packagedLoaded, setPackagedLoaded] = useState<string>("[]");
   const [existingPhotos, setExistingPhotos] = useState<
     { id: string; takenAt: string; rotation: number }[]
   >([]);
@@ -99,6 +103,14 @@ export function MealFormPage() {
           share_pct: meal.share_pct ?? null,
           servings_total: meal.servings_total ?? null,
         });
+        try {
+          const labels = (meal.label_items ? JSON.parse(meal.label_items) : []) as { barcode: string; name: string; grams: number; kcal: number }[];
+          const items = labels.map((l) => ({ barcode: l.barcode, name: l.name, grams: l.grams, kcal_100g: l.grams ? (l.kcal * 100) / l.grams : null }));
+          setPackaged(items);
+          setPackagedLoaded(JSON.stringify(items.map((i) => [i.barcode, i.grams])));
+        } catch {
+          setPackaged([]);
+        }
         setExistingPhotos(
           meal.photos.map((p) => ({
             id: p.id,
@@ -239,6 +251,9 @@ export function MealFormPage() {
           }
           await addPhotos(id, form);
         }
+        if (JSON.stringify(packaged.map((i) => [i.barcode, i.grams])) !== packagedLoaded) {
+          await setMealLabels(id, packaged.map((i) => ({ barcode: i.barcode, grams: i.grams })));
+        }
         mealId = id;
         hasPhotosToAnalyze =
           pendingPhotos.length > 0 || existingPhotos.length > 0;
@@ -257,13 +272,17 @@ export function MealFormPage() {
           form.append("photos", p.file);
           form.append("photo_taken_at", p.takenAt);
         }
+        if (packaged.length) {
+          form.append("label_items", JSON.stringify(packaged.map((i) => ({ barcode: i.barcode, grams: i.grams }))));
+        }
         const created = await createMeal(form);
         mealId = created.id;
         hasPhotosToAnalyze = created.photos.length > 0;
       }
 
       // No photo but a description: the server estimates from the text (low confidence).
-      if (hasPhotosToAnalyze || (!isEdit && userNotes.trim().length >= 3)) {
+      // Packaged-only meals already have exact label numbers from the server.
+      if (hasPhotosToAnalyze || (!isEdit && !packaged.length && userNotes.trim().length >= 3)) {
         setAnalyzing(true);
         try {
           await analyzeMeal(mealId);
@@ -420,6 +439,12 @@ export function MealFormPage() {
                 placeholder="What did you eat? Note anything you skipped or left on the plate."
                 className="min-h-[100px] resize-none rounded-xl border-0 bg-muted"
               />
+            </div>
+          </InsetSection>
+
+          <InsetSection label="Packaged food (optional)">
+            <div className="p-4">
+              <PackagedFoods items={packaged} onChange={setPackaged} />
             </div>
           </InsetSection>
 

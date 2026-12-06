@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { PushReminders } from "@/components/PushReminders";
 import { DataHealth } from "@/components/DataHealth";
+import { Backups, NudgeRules, Webhooks } from "@/components/settings/Platform";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { clearAccessKey, downloadExport, getRole } from "@/lib/api";
@@ -20,6 +21,9 @@ const CSV_TABLES: { table: string; label: string }[] = [
   { table: "goal_changes", label: "Goal history" },
   { table: "visits", label: "Visits" },
   { table: "weekly_reviews", label: "Weekly reviews" },
+  { table: "medications", label: "Medications" },
+  { table: "food_portions", label: "Portions" },
+  { table: "food_products", label: "Packaged foods" },
 ];
 
 export function SettingsPage() {
@@ -65,6 +69,12 @@ export function SettingsPage() {
       <PushReminders role={role} />
 
       {role && <DataHealth />}
+
+      {role && <NudgeRules />}
+
+      {role === "owner" && <Backups />}
+
+      {role && <Webhooks />}
 
       {role === "owner" ? (
         <InsetSection label="Export data">

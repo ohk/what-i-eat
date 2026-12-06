@@ -7,7 +7,7 @@ import {
   getMeal,
   listMeals,
 } from "../lib/db";
-import { parseMealType, parseMealTypeFromJson } from "../lib/meal-type";
+import { parseMealTypeFromJson } from "../lib/meal-type";
 import { parseInstant } from "../lib/tz";
 import { parsePlaceInput, resolvePlace } from "../lib/location";
 import { resolveImageMimeType } from "../lib/image-mime";
@@ -19,8 +19,10 @@ import {
   classifyError,
   mealsToReanalyze,
 } from "../lib/analysis-queue";
-import { contextFromForm, parseMealContext, type MealContext } from "../lib/meal-context";
-import { reshareAnalysis } from "../lib/analysis-queue";
+import { parseMealContext, type MealContext } from "../lib/meal-context";
+import { applyLabelChange, reshareAnalysis } from "../lib/analysis-queue";
+import { attachPhotos, InputError, insertMeal, mealInputFromForm, uploadPhotos, type MealInput } from "../lib/meal-create";
+import { resolveLabelItems, type LabelItem } from "../lib/barcode";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -111,75 +113,21 @@ meals.post("/", async (c) => {
   }
 
   const form = await c.req.formData();
-  // Accept any ISO timestamp with an offset; store UTC so string range
-  // filters and local-day bucketing stay correct.
-  const eatenAt = parseInstant(form.get("eaten_at"));
-  if (!eatenAt) {
-    return c.json({ error: "eaten_at is required: an ISO timestamp, e.g. 2026-12-05T12:30:00-08:00" }, 400);
-  }
-
-  const userNotes = form.get("user_notes");
-  let mealType: string;
-  let context: Partial<MealContext>;
-  let placeInput: { tz?: string; city?: string | null };
+  let mealId: string;
+  let labels: LabelItem[];
+  let input: MealInput;
   try {
-    mealType = parseMealType(form.get("meal_type"));
-    context = parseMealContext(contextFromForm(form));
-    placeInput = parsePlaceInput(form.get("tz"), form.get("city") ?? undefined);
+    input = mealInputFromForm(form);
+    ({ id: mealId, labels } = await insertMeal(c.env, input, actorOf(c)));
   } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : "Invalid meal context" }, 400);
+    if (e instanceof InputError) return c.json({ error: e.message }, 400);
+    throw e;
   }
-  const now = new Date().toISOString();
-  const mealId = crypto.randomUUID();
-  const place = await resolvePlace(c.env, placeInput, eatenAt);
-
-  await c.env.DB.prepare(
-    `INSERT INTO meal_entries (id, eaten_at, meal_type, user_notes, dietitian_notes,
-       hunger_before, fullness_after, location, mood, portion_pct, skipped, share_pct, servings_total, tz, city, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      mealId,
-      eatenAt,
-      mealType,
-      typeof userNotes === "string" ? userNotes : null,
-      context.hunger_before ?? null,
-      context.fullness_after ?? null,
-      context.location ?? null,
-      context.mood ?? null,
-      context.portion_pct ?? null,
-      context.skipped ?? 0,
-      context.share_pct ?? null,
-      context.servings_total ?? null,
-      place?.tz ?? null,
-      place?.city ?? null,
-      actorOf(c),
-      now,
-      now,
-    )
-    .run();
-
-  const photoEntries = form.getAll("photos");
-  const photoTimestamps = form.getAll("photo_taken_at").map(String);
-
-  for (let i = 0; i < photoEntries.length; i++) {
-    const entry = photoEntries[i];
-    if (typeof entry === "string") continue;
-    const file = entry as File;
-    const photoId = crypto.randomUUID();
-    const r2Key = `meals/${mealId}/${photoId}`;
-    const takenAt = parseInstant(photoTimestamps[i]) ?? new Date().toISOString();
-
-    await c.env.PHOTOS.put(r2Key, file.stream(), {
-      httpMetadata: { contentType: resolveImageMimeType(file) },
-    });
-
-    await c.env.DB.prepare(
-      "INSERT INTO meal_photos (id, meal_entry_id, r2_key, photo_taken_at, display_order) VALUES (?, ?, ?, ?, ?)",
-    )
-      .bind(photoId, mealId, r2Key, takenAt, i)
-      .run();
-  }
+  const mealType = input.meal_type;
+  const eatenAt = input.eaten_at;
+  await attachPhotos(c.env, mealId, await uploadPhotos(c.env, form, `meals/${mealId}`));
+  // Packaged food without a photo: exact label numbers right away.
+  if (labels.length) await applyLabelChange(c.env, mealId);
 
   const meal = await getMeal(c.env.DB, mealId);
   await emitEvent(c.env, "meal.created", {
@@ -433,6 +381,34 @@ meals.post("/:id/comments", async (c) => {
     },
     201,
   );
+});
+
+/**
+ * PUT /api/meals/:id/labels (owner/agent) — set the meal's packaged foods
+ * from barcodes: { items: [{ barcode, grams | servings }] } (empty = remove).
+ * Label numbers are exact: a meal with no photo gets them as its estimate;
+ * with photos they are added on top of the AI estimate of the rest.
+ */
+meals.put("/:id/labels", async (c) => {
+  if (c.get("role") !== "owner") return c.json({ error: "Forbidden" }, 403);
+  const mealId = c.req.param("id");
+  if (!(await getMeal(c.env.DB, mealId))) return c.json({ error: "Not found" }, 404);
+  const body = (await c.req.json().catch(() => null)) as { items?: unknown } | null;
+  if (!body || !Array.isArray(body.items)) return c.json({ error: "Body: { items: [{ barcode, grams | servings }] }" }, 400);
+  let labels: LabelItem[] = [];
+  if (body.items.length) {
+    try {
+      labels = await resolveLabelItems(c.env, body.items);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Invalid items" }, 400);
+    }
+  }
+  await c.env.DB.prepare("UPDATE meal_entries SET label_items = ?, updated_at = ? WHERE id = ?")
+    .bind(labels.length ? JSON.stringify(labels) : null, new Date().toISOString(), mealId)
+    .run();
+  await applyLabelChange(c.env, mealId);
+  await emitEvent(c.env, "meal.updated", { actor: actorOf(c), meal_id: mealId, data: { fields: ["label_items"] } });
+  return c.json(await getMeal(c.env.DB, mealId));
 });
 
 /**

@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import {
   clearMealNutrition,
+  deleteMeal,
   setMealNutrition,
   updateMeal,
   type NutritionOverride,
@@ -240,6 +241,32 @@ export interface MealRef {
   date: string;
 }
 
+/** One-tap undo for a meal the agent logged (owner only; a second tap confirms). */
+function UndoAgentMeal({ mealId, onDone }: { mealId: string; onDone: () => void }) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setArmed(false), [mealId]);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      className={cn("rounded-full px-2 py-0.5 text-xs font-medium", armed ? "bg-rose-600 text-white" : "bg-rose-500/10 text-rose-800")}
+      onClick={async () => {
+        if (!armed) return setArmed(true);
+        setBusy(true);
+        try {
+          await deleteMeal(mealId);
+          onDone();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Removing…" : armed ? "Tap again to remove" : "Undo agent log"}
+    </button>
+  );
+}
+
 export function MealDetailDialog({
   current,
   list,
@@ -358,11 +385,27 @@ export function MealDetailDialog({
                         {meal.shared.whole_kcal != null ? ` of ~${meal.shared.whole_kcal.toLocaleString()} kcal` : ""}
                       </span>
                     )}
+                    {meal.estimate_source === "barcode" && (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-900" title="Exact numbers from the package label">
+                        From label
+                      </span>
+                    )}
+                    {meal.estimate_source !== "barcode" && (meal.labels?.length ?? 0) > 0 && (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-900" title={meal.labels!.map((l) => `${l.name} ${l.grams} g · ${l.kcal} kcal`).join("\n")}>
+                        + {meal.labels!.length} packaged (label)
+                      </span>
+                    )}
+                    {(meal.personal_portions?.length ?? 0) > 0 && (
+                      <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-900" title="Started from the dietitian-approved portion library">
+                        Usual portion: {meal.personal_portions!.join(", ")}
+                      </span>
+                    )}
                     {meal.created_by === "agent" && (
                       <span className="rounded-full bg-muted px-2 py-0.5 text-xs" title="Logged by the AI agent">
                         Logged by agent
                       </span>
                     )}
+                    {meal.created_by === "agent" && role === "owner" && <UndoAgentMeal mealId={meal.id} onDone={() => { onClose(); onNutritionChanged?.(); }} />}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">

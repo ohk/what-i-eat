@@ -20,7 +20,22 @@ export type EventType =
   | "week.note"
   | "week.reflection"
   | "week.summary_ready"
-  | "attention.raised";
+  | "attention.raised"
+  | "habits.changed"
+  | "nudge.fired"
+  | "medication.changed"
+  | "food_portion.changed"
+  | "backup.created"
+  | "week.note_draft_ready"
+  | "webhook.test";
+
+export const EVENT_TYPES: EventType[] = [
+  "meal.created", "meal.updated", "meal.deleted", "meal.analyzed", "meal.analysis_failed",
+  "meal.nutrition_corrected", "comment.added", "water.logged", "checkin.saved", "checkin.missing",
+  "goal.changed", "plan.changed", "weight_target.changed", "inbody.added", "visit.added", "week.note",
+  "week.reflection", "week.summary_ready", "attention.raised", "habits.changed", "nudge.fired",
+  "medication.changed", "food_portion.changed", "backup.created", "week.note_draft_ready", "webhook.test",
+];
 
 export interface AppEvent {
   seq: number;

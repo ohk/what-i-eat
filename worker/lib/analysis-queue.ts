@@ -4,6 +4,8 @@ import { isHeicMimeType } from "./image-mime";
 import { analyzeMealPhotos, analyzeMealText, applyShare, MEAL_VISION_MODEL, type MealAnalysis } from "./meal-analyze";
 import { effectiveShare } from "./meal-context";
 import { emitEvent } from "./events";
+import { labelOnlyAnalysis, parseLabelItems, withLabels, withoutLabels } from "./barcode";
+import { matchedPortions, portionContext } from "./food-model";
 
 /** Automatic retries stop after this many failed attempts (manual retries still work). */
 export const MAX_AUTO_ATTEMPTS = 6;
@@ -72,12 +74,23 @@ export async function analyzeMealById(env: Env, mealId: string): Promise<void> {
     const notes = meal.user_notes?.trim() ?? "";
     const shareK = effectiveShare(meal);
     const share = shareK != null ? { share: shareK, servings_total: meal.servings_total ?? null } : null;
-    if (!meal.photos.length) {
+    const labels = parseLabelItems(meal.label_items);
+    const portions = await portionContext(env);
+    const context = [
+      portions?.text,
+      labels.length
+        ? `PACKAGED ITEMS logged separately from their labels — do NOT include them in your estimate: ${labels.map((l) => `${l.name} ${l.grams} g`).join("; ")}.`
+        : null,
+    ].filter(Boolean).join("\n\n") || null;
+    if (!meal.photos.length && labels.length) {
+      // Packaged food only: exact label numbers, no AI.
+      analysis = labelOnlyAnalysis(labels);
+    } else if (!meal.photos.length) {
       // No photo: estimate from the description (flagged source "text", confidence "low").
       if (notes.length < 3) {
         throw new AnalysisError("no_photos", "This meal has no photos and no description to estimate from.", false);
       }
-      analysis = await analyzeMealText(env.AI, notes, share);
+      analysis = await analyzeMealText(env.AI, notes, share, context);
     } else {
       const images = [];
       for (const photo of meal.photos) {
@@ -92,7 +105,14 @@ export async function analyzeMealById(env: Env, mealId: string): Promise<void> {
       if (images.every((img) => isHeicMimeType(img.mimeType))) {
         throw new AnalysisError("unsupported_image", "Only HEIC photos on this meal; upload a JPEG/PNG/WebP copy.", false);
       }
-      analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes, share);
+      analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes, share, context);
+    }
+    if (analysis.source !== "barcode") {
+      if (portions) {
+        const used = matchedPortions(portions.portions, [...analysis.items, analysis.description].join(" "));
+        if (used.length) analysis.personal_portions = used;
+      }
+      analysis = withLabels(analysis, labels);
     }
     await env.DB.prepare(
       `UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, ai_error = NULL, ai_error_code = NULL,
@@ -290,7 +310,7 @@ export async function reshareAnalysis(env: Env, mealId: string): Promise<void> {
   const k = effectiveShare(meal);
   const now = new Date().toISOString();
   if (k != null && a.shared) {
-    const next = applyShare(a, { share: k, servings_total: meal.servings_total ?? null });
+    const next = withLabels(applyShare(withoutLabels(a), { share: k, servings_total: meal.servings_total ?? null }), parseLabelItems(meal.label_items));
     await env.DB.prepare("UPDATE meal_entries SET ai_analysis = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(next), now, mealId).run();
     return;
   }
@@ -301,4 +321,46 @@ export async function reshareAnalysis(env: Env, mealId: string): Promise<void> {
       .bind(now, mealId)
       .run();
   }
+}
+
+/**
+ * After a meal's packaged items changed: label-only meals get exact numbers
+ * right away; an AI estimate swaps the old label items for the new ones; a
+ * meal with photos and no estimate yet is analyzed (labels included).
+ */
+export async function applyLabelChange(env: Env, mealId: string): Promise<void> {
+  const meal = await getMeal(env.DB, mealId);
+  if (!meal) return;
+  const labels = parseLabelItems(meal.label_items);
+  const now = new Date().toISOString();
+  let current: MealAnalysis | null = null;
+  try {
+    current = meal.ai_analysis ? (JSON.parse(meal.ai_analysis) as MealAnalysis) : null;
+  } catch {
+    current = null;
+  }
+  const save = (a: MealAnalysis | null) =>
+    env.DB.prepare(
+      "UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, ai_error = NULL, ai_error_code = NULL, updated_at = ? WHERE id = ?",
+    )
+      .bind(a ? JSON.stringify(a) : null, a ? now : null, now, mealId)
+      .run();
+  if (!meal.photos.length) {
+    // No photo + packaged items = label-only (the notes usually just name the product).
+    if (labels.length) {
+      const a = labelOnlyAnalysis(labels);
+      await save(a);
+      await emitEvent(env, "meal.analyzed", {
+        actor: "system",
+        meal_id: mealId,
+        data: { kcal: a.calories_kcal ?? null, protein_g: a.macros_grams?.protein ?? null, source: "barcode", confidence: "high" },
+      });
+    } else if (current) await save(current.source === "barcode" ? null : withoutLabels(current));
+    return;
+  }
+  if (current) {
+    await save(withLabels(withoutLabels(current), labels));
+    return;
+  }
+  await analyzeMealById(env, mealId).catch(() => undefined);
 }

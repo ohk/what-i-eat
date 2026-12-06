@@ -23,11 +23,14 @@ Top level:
 | `days[]` | 7 or 8 days, oldest first (below) |
 | `goals[]` | each enabled goal over the window: `target`, `met` / `evaluated` days, `no_data` (complete days with no input to judge), average `value`, `in_progress` (7-day goals not settled yet), and the previous 7 days in `prev` |
 | `attention[]` | rule-based flags for the dietitian (below) |
-| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml` (only days with water logged; `water_days_logged` says how many), `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed`, `avg_energy_balance_kcal`, `kcal_cap` and more |
+| `summary` | averages over finished days: `avg_kcal`, `avg_protein_g`, `avg_fiber_g`, `avg_veg_meals`, `avg_water_ml` (only days with water logged; `water_days_logged` says how many), `avg_steps`, `avg_sleep_h`, `avg_last_meal`, `late_meals`, `workouts`, `checkins{…}`, `context{…}`, `goal_score{met,evaluated,no_data,pct}`, `meals_unanalyzed`, `avg_energy_balance_kcal`, `kcal_cap`, `logging` (below) and more |
 | `previous` | the previous 7 days' `summary` and `body`, for comparisons |
 | `top_items` | most eaten foods `[{ name, count }]` |
 | `body` | weight change over the window (`start_kg`, `end_kg`, `delta_kg`), waist, latest InBody, `last_weight` (`date`, `kg`, `source`) and `weight_age_days` |
-| `review` | `dietitian_note` (the dietitian's latest feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection` |
+| `review` | `dietitian_note` (the dietitian's latest feedback), `ai_summary` (`headline`, `wins`, `concerns`, `suggestions`, `questions_for_client`), `client_reflection`; for the dietitian only, `note_draft` / `note_draft_at` (an AI draft of her note, below) |
+| `habits[]` | each enabled [habit](/llms/goals-checkins.md#habit-goals-streaks-get-apihabits-put-apihabits) over the window: `label`, `target_days`, `hits`, `misses`, `no_data`, `met`, `days[{date, done}]`, `streak` |
+| `medications[]` | medication / supplement courses overlapping the window (`name`, `kind`, `dose`, `schedule`, `started_on`, `ended_on`, `notes`) |
+| `plan` | meal-plan template adherence (see [Meal plan](/llms/goals-checkins.md#meal-plan-get-apiplan-put-apiplan-dietitian-or-owner)) |
 
 Each `days[]` entry:
 
@@ -41,16 +44,19 @@ Each `days[]` entry:
   `comment_count`. Nutrition is `null` until the meal is analyzed
   (`analyzed: false`). `nutrition_source` is `ai`, `dietitian` or `owner`
   (hand-corrected); corrected meals also carry `ai_estimate` (the AI's
-  numbers) and `override_note`. `estimate_source` (`photo`/`text`),
-  `confidence`, `portions` (assumed grams per item) and `assumptions` come
-  from the AI estimate; `created_by` is `owner`, `dietitian` or `agent`.
+  numbers) and `override_note`. `estimate_source` (`photo`/`text`/`barcode`),
+  `confidence`, `portions` (assumed grams per item), `assumptions`,
+  `labels` (packaged items from their labels) and `personal_portions`
+  (portion-library entries used) come from the estimate; `created_by` is
+  `owner`, `dietitian` or `agent`.
 - `totals` (`kcal`, `protein_g`, `carb_g`, `fat_g`, `fiber_g`, `sugar_g`,
   `sodium_mg`), `intake_complete` (at least the meals-logged target, all
   analyzed; when `false`, `totals.kcal` is a floor, not a full day — the UI
   shows it as "≥ 1,200"), `water_ml` (**`null` = nothing logged**, not 0 ml),
-  `veg_meals`, `first_meal` and `last_meal` (clock
+  `water_by_noon_ml`, `veg_meals`, `first_meal` and `last_meal` (clock
   where eaten), `eating_window_h`, `late_meals`
-- `health` (steps, sleep, energy… for that day), `workouts[]`, `checkin`
+- `health` (steps, sleep, energy… for that day), `workouts[]`, `checkin`,
+  `medications` (names active that day)
 - `goals`: `{ "<goal key>": { "value": 96, "met": false } }`. `met` is
   `null` for today (still in progress) and for days without data.
 
@@ -75,6 +81,16 @@ a logging flag ("No water logged on Tue, Fri") instead of a hydration flag.
 The same goes for check-ins ("No check-in on …"), phone health data ("No
 phone health data synced") and weight ("No weigh-in for 9 days", after 7 days
 without a reading from the phone, a visit or an InBody scan).
+
+**Logging adherence.** `summary.logging` =
+`{ expected_per_day, days, expected, logged, skipped, missing, pct, by_day[{date, logged, skipped, missing}] }`
+over the complete days: expected = the `meals_logged` goal target (default
+3) × days; a skipped meal counts as logged. Under 75% over 3+ days is a
+`medium` logging flag (`high` under 50%), because every other number in the
+review is only as good as the logging.
+
+**Habits** missed in a finished window get an `info` flag ("Habit: protein
+at breakfast 4 of 5 days").
 
 **Calorie cap while the goal is off.** `summary.kcal_cap` =
 `{ target, enabled, days_over, days_judged }` is filled even when `kcal_max`
@@ -115,6 +131,13 @@ optional and defaults to the current window (the 7 days before today).
   (dietitian only): feedback that shows up in `review.dietitian_note`.
 - `POST /api/reports/week/summary` `{ "start": "YYYY-MM-DD" }`:
   (re)generates `review.ai_summary`. Takes up to ~30 s.
+- `POST /api/reports/week/note-draft` `{ "start"?: "YYYY-MM-DD" }`
+  (dietitian only): an AI draft of the weekly note (90-160 words, in her
+  voice and the language of her previous notes), stored as
+  `review.note_draft`. It is **never sent**: she edits it and saves it with
+  `PUT /api/reports/week/note`. The 05:00 job also drafts one when her note
+  is older than the window and the last draft is 3+ days old
+  (`week.note_draft_ready` event). The owner and agent never see drafts.
 
 Notes, AI summaries and reflections are stored under the window `start` they
 were written for. Because windows move every day, a review shows the most

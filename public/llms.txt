@@ -9,15 +9,16 @@ All timestamps are UTC (ISO 8601). Each record also stores the time zone and cit
 ## Docs
 
 - [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
-- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (photo or text-only, shared family dishes, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), draft meals that wait for the owner's answer, AI analysis (photo, text-only or packaged label, shared family dishes, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
+- [Foods](/llms/foods.md): the dietitian-approved portion library the analyzer starts from, packaged foods by barcode (Open Food Facts) with exact label numbers, and "what should I order" from a menu photo
 - [Water](/llms/water.md): log and read water intake
-- [Goals, meal plan and check-ins](/llms/goals-checkins.md): the dietitian's targets and meal-plan templates to coach toward, the daily wellbeing check-in and its trends
+- [Goals, habits, meal plan and check-ins](/llms/goals-checkins.md): the dietitian's targets, habit streaks and meal-plan templates to coach toward, the medication and supplement log, server-side nudge rules, the daily wellbeing check-in and its trends
 - [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
-- [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
+- [Week review and trends](/llms/week-review.md): the dietitian's weekly view, logging adherence, habits, attention flags, the dietitian's feedback (with an AI draft for her), the owner's weekly reflection, multi-week trends
 - [Body composition (InBody)](/llms/inbody.md): InBody scans, the AI scan extraction, and muscle-vs-fat alerts
-- [Agent tools](/llms/agent.md): event feed (`GET /api/events?since=`), audit log, data health (`GET /api/status`), energy balance and projected date for the target weight (`GET /api/energy`)
+- [Agent tools](/llms/agent.md): event feed (`GET /api/events?since=`), signed webhooks that push every event to your URL, audit log, data health (`GET /api/status`), energy balance and projected date for the target weight (`GET /api/energy`)
 - [Visits and inbox](/llms/visits.md): the dietitian's visit log (weigh-in, scan, notes) and the unread inbox of comments, notes, corrections and goal changes
 
 ## Optional
 
-- [Export and misc](/llms/export.md): full JSON/CSV export, `whoami`, analytics, push notifications
+- [Export and misc](/llms/export.md): full JSON/CSV export, nightly automatic backups, `whoami`, analytics, push notifications
