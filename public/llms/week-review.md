@@ -80,6 +80,11 @@ without a reading from the phone, a visit or an InBody scan).
 `{ target, enabled, days_over, days_judged }` is filled even when `kcal_max`
 is disabled, so the daily estimate can be read against the reference cap.
 
+**Printable report.** The web app's `/review/print?week=YYYY-MM-DD` page is
+the week as a printable document (Print → Save as PDF): summary, goals by
+day, meal plan, flags, check-ins, notes and every meal with its photo.
+There's no PDF endpoint; send the owner or dietitian that link.
+
 **The AI summary refreshes itself** every morning at 05:00 in the owner's
 zone (when anything was logged), so `review.ai_summary` is ready when the
 dietitian opens the review; `POST /api/reports/week/summary` still

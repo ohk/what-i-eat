@@ -43,6 +43,9 @@ export interface MealEntry {
   portion_pct: number | null;
   /** 1 = intentionally skipped meal (vs. simply not logged). */
   skipped: number;
+  /** Shared family-style dish: % of the photographed dish eaten, and how many it served. */
+  share_pct: number | null;
+  servings_total: number | null;
   /** IANA zone and city the meal was logged in (eaten_at itself is UTC). */
   tz: string | null;
   city: string | null;

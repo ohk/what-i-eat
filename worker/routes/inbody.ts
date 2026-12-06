@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { actorOf, getAccessKey, validateKey } from "../lib/auth";
 import { emitEvent } from "../lib/events";
+import { analyzeComposition } from "../lib/composition";
 import { parseInstant } from "../lib/tz";
 import { parsePlaceInput, resolvePlace } from "../lib/location";
 import {
@@ -123,6 +124,12 @@ inbody.post("/extract", async (c) => {
   }
 });
 
+/** GET /api/inbody/composition — muscle vs fat changes and alerts over all scans. */
+inbody.get("/composition", async (c) => {
+  const scans = (await listInBodyResults(c.env.DB)).reverse();
+  return c.json(analyzeComposition(scans));
+});
+
 inbody.get("/:id/scan", async (c) => {
   const row = await getInBodyResult(c.env.DB, c.req.param("id"));
   if (!row?.scan_r2_key) {
@@ -239,6 +246,7 @@ inbody.post("/", async (c) => {
       .run();
 
     const row = await getInBodyResult(c.env.DB, id);
+    const composition = analyzeComposition((await listInBodyResults(c.env.DB)).reverse());
     await emitEvent(c.env, "inbody.added", {
       actor: actorOf(c),
       ref_id: id,
@@ -247,6 +255,8 @@ inbody.post("/", async (c) => {
         weight_kg: metrics.weight_kg,
         skeletal_muscle_mass_kg: metrics.skeletal_muscle_mass_kg ?? null,
         body_fat_percent: metrics.body_fat_percent ?? null,
+        since_previous: composition.since_previous,
+        alerts: composition.alerts.map((a) => ({ code: a.code, severity: a.severity, title: a.title })),
       },
     });
     return c.json(row, 201);

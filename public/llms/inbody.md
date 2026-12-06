@@ -18,6 +18,32 @@ Result fields (kg unless noted): `measured_at`, `weight_kg`,
 `segmental_lean_left_leg_kg`, `notes`, `tz`, `city`.
 `measured_at` is UTC.
 
+## Muscle vs fat: `GET /api/inbody/composition`
+
+What the weight change is made of, over all scans:
+
+```json
+{ "scans": 9,
+  "latest": { "measured_at": "…", "weight_kg": 138.3, "muscle_kg": 41.0, "fat_kg": 67.3, "fat_pct": 48.6 },
+  "since_previous": { "from": "…", "to": "…", "days": 21, "weight_kg": -1.0, "muscle_kg": 1.0, "fat_kg": -2.6, "lean_kg": 1.6, "lean_share_pct": null },
+  "over_90_days": { …, "lean_share_pct": 21 },
+  "alerts": [ { "code": "muscle_down_streak", "severity": "high", "title": "Skeletal muscle down two scans in a row (−2.7 kg)", "detail": "…" } ] }
+```
+
+`lean_kg` = weight change − fat change (muscle, water, glycogen). `lean_share_pct`
+= share of the weight lost that was lean (only when ≥ 1 kg was lost); under
+~25% is the usual aim. Alert codes:
+
+- `muscle_down_streak` (high): skeletal muscle fell on two scan-to-scan comparisons in a row (each > 0.2 kg)
+- `lean_share_high` (medium, high at ≥ 50%): ≥ 35% of the weight lost over ~90 days (else since the previous scan) was lean mass
+- `fat_stalled` (medium): weight down ≥ 1 kg but body fat not down
+- `visceral_up` (info), `ecw_tbw_high` (info, > 0.390: fluid can distort readings)
+
+The same alerts appear in the week review's `attention[]` (category `body`)
+while the latest scan is ≤ 60 days old, in the `inbody.added` event, and on
+the Progress page. Raise them with the owner gently and suggest asking the
+dietitian; don't prescribe.
+
 ## Add a result (owner or dietitian)
 
 From a photo of the printout, two steps:

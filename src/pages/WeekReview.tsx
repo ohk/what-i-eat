@@ -10,12 +10,13 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AppShell, InsetSection } from "@/components/AppShell";
 import { CHART_COLORS } from "@/components/charts/theme";
 import { FoodDiary, mealRefs } from "@/components/review/FoodDiary";
 import { dayDate } from "@/components/review/format";
 import { GoalsEditor } from "@/components/review/GoalsEditor";
+import { MealPlanEditor, PlanAdherence } from "@/components/review/MealPlan";
 import { MealDetailDialog, PlateBar, type MealRef } from "@/components/review/MealDetail";
 import {
   AttentionList,
@@ -26,6 +27,7 @@ import {
 import { EnergyChart } from "@/components/review/ReviewCharts";
 import { GoalScore, GoalScorecard } from "@/components/review/Scorecard";
 import { TrendsView } from "@/components/review/TrendsView";
+import { CheckinTrendsView } from "@/components/review/CheckinTrends";
 import { VisitsCard } from "@/components/review/Visits";
 import { EnergyBalanceCard } from "@/components/review/EnergyBalance";
 import {
@@ -501,6 +503,15 @@ export function WeekReviewPage() {
             </GlassButton>
           )}
         </div>
+        <div className="flex items-center gap-2">
+        {review && (
+          <Link
+            to={`/review/print${params.get("week") ? `?week=${params.get("week")}` : ""}`}
+            className="hidden text-sm font-medium text-primary hover:underline sm:inline"
+          >
+            Print / PDF
+          </Link>
+        )}
         <GlassTabs
           aria-label="Review sections"
           size="lg"
@@ -522,14 +533,28 @@ export function WeekReviewPage() {
               ),
           }))}
         />
+        </div>
       </div>
 
       {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
 
       {tab === "goals" ? (
-        <GoalsEditor onSaved={() => setReloadKey((k) => k + 1)} />
+        <>
+          <GoalsEditor onSaved={() => setReloadKey((k) => k + 1)} />
+          <section className="mt-8">
+            <p className="section-label">Meal plan</p>
+            <MealPlanEditor onSaved={() => setReloadKey((k) => k + 1)} />
+          </section>
+        </>
       ) : tab === "trends" ? (
-        review ? <TrendsView end={addDays(review.week_start, 7)} /> : <Skeleton className="h-96 rounded-xl" />
+        review ? (
+          <>
+            <TrendsView end={addDays(review.week_start, 7)} />
+            <CheckinTrendsView />
+          </>
+        ) : (
+          <Skeleton className="h-96 rounded-xl" />
+        )
       ) : loading && !review ? (
         <div className="space-y-3">
           <Skeleton className="h-32 w-full rounded-xl" />
@@ -545,6 +570,18 @@ export function WeekReviewPage() {
               <InsetSection label="Goals · last 7 days">
                 <GoalScorecard review={review} />
               </InsetSection>
+
+              {review.plan && review.plan.templates.length + review.plan.favour.length + review.plan.limit.length > 0 && (
+                <InsetSection label="Meal plan · last 7 days">
+                  <PlanAdherence
+                    plan={review.plan}
+                    onOpenMeal={(id) => {
+                      const ref = refs.find((r) => r.meal.id === id);
+                      if (ref) setOpenMeal(ref);
+                    }}
+                  />
+                </InsetSection>
+              )}
 
               <div className="grid gap-x-5 lg:grid-cols-2">
                 <InsetSection label={`Needs attention (${review.attention.length})`}>

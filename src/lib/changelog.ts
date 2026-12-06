@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 }
 
 const BASE = 0;
-const MINOR = 24;
+const MINOR = 25;
 
 /** Feature version, `{BASE}.{Minor}`, e.g. "0.1". */
 export const FEATURE_VERSION = `${BASE}.${MINOR}`;
@@ -24,6 +24,17 @@ export const APP_VERSION = `${FEATURE_VERSION}.${__APP_BUILD_TIMESTAMP__}`;
  * on every deploy that ships a user-facing change.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.25",
+    date: "2026-12-06",
+    changes: [
+      "Muscle vs fat: InBody scans are checked for muscle falling two scans in a row, too much of the weight lost being lean mass, and fat stalling while weight falls. Alerts show on Progress and in the week review.",
+      "Meal plan: the dietitian sets a template per meal (e.g. breakfast ≥ 30 g protein) and foods to favour or limit; the week review shows how often each template was hit.",
+      "Shared family dishes: log the whole pot and pick your share (½ … ⅛); the estimate is made for the dish and scaled to your share.",
+      "Check-in trends: daily energy, cravings, hunger, stress, mood and digestion beside sleep and calories, with patterns worth asking about and repeated symptoms.",
+      "Printable weekly report (Print / PDF in the week review): totals, goals, plan, flags, check-ins, notes and every meal with its photo.",
+    ],
+  },
   {
     version: "0.24",
     date: "2026-12-06",

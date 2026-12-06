@@ -65,6 +65,37 @@ Every change through `PUT /api/goals` is logged. Send a reason with it:
 "changed_by", "changed_at" }] }`, newest first. When a target moved, tell the
 owner what changed and why rather than letting it look like a bug.
 
+## Meal plan: `GET /api/plan`, `PUT /api/plan` (dietitian or owner)
+
+Beyond daily numbers, the dietitian can prescribe the day: a template per
+meal type, foods to favour and to limit, and a sample day.
+
+```json
+PUT /api/plan
+{ "templates": [
+    { "meal_type": "Breakfast", "title": "Protein breakfast", "min_protein_g": 30, "max_kcal": 550,
+      "min_fiber_g": null, "veg_rich": false, "notes": "2 eggs + white cheese + tomato/cucumber" },
+    { "meal_type": "Dinner", "max_kcal": 750, "veg_rich": true }
+  ],
+  "favour": ["lentils", "çoban salad", "yogurt"],
+  "limit": ["börek", "simit", "cola"],
+  "sample_day": "Breakfast: … · Lunch: … · Dinner: …",
+  "reason": "Starting a protein-first breakfast" }
+```
+
+The whole plan is replaced. Each template needs at least one target
+(`min_protein_g`, `max_kcal`, `min_fiber_g`, `veg_rich`). The agent key can't
+change it. Changes go to the other side's inbox and the `plan.changed` event.
+
+The week review's `plan` reports adherence over the 7 finished days:
+per template `hit` / `judged` days (all meals of that type that day
+together), `no_meal` and `not_analyzed` days, and per day the `misses`
+("protein 18 g < 30 g"); plus `favour` / `limit` foods found in meal items,
+descriptions and notes (`[{ term, count, meal_ids }]`, accent-insensitive).
+A template hit on under 60% of 3+ judged days, and limit-list foods 3+ times,
+become `attention[]` flags. Coach toward the template at the meal itself:
+"breakfast plan is ≥ 30 g protein — add the eggs?"
+
 ## Daily check-in
 
 One record per local day. The dietitian sees these next to the food diary,
@@ -100,3 +131,19 @@ send `null` to clear one.
 
 Ask 3-4 of these in the evening, in one friendly message, rather than all of
 them.
+
+### Check-in trends: `GET /api/checkins/trends?days=28`
+
+Each day of the last `days` (14-90, ending yesterday) with the check-in
+answers beside phone `sleep_h` and `steps`, `intake_kcal` (+
+`intake_complete`), `protein_g` and `late_meals`; plus:
+
+- `patterns`: pairs with ≥ 7 days of data and |r| ≥ 0.3, strongest first, e.g.
+  "Days with longer sleep went with lower cravings (r = −0.52, 18 days)". Pairs
+  checked: sleep → cravings, hunger, energy, calories; sleep quality →
+  cravings; stress → calories, cravings; protein → next-day hunger; late
+  meals → next-night sleep quality; alcohol → next-day energy; steps → mood.
+- `repeated_symptoms`: symptoms on 3+ days (`name`, `days`, `dates`); a
+  symptom on 3+ days in a review window is also an attention flag.
+
+These are hints to ask about, not causes. Mention one at most, as a question.

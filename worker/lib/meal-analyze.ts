@@ -68,6 +68,16 @@ export interface MealAnalysis {
   confidence?: "low" | "medium" | "high";
   /** What the estimate was made from (0.24+; older analyses are photo). */
   source?: "photo" | "text";
+  /**
+   * Shared family-style dish (0.25+): the model estimated the whole dish and
+   * every amount above is scaled to this person's share. `whole` keeps the
+   * unscaled estimate so a corrected share can be re-applied without the AI.
+   */
+  shared?: {
+    share_pct: number;
+    servings_total: number | null;
+    whole: Pick<MealAnalysis, "calories_kcal" | "macros_grams" | "fiber_g" | "sugar_g" | "sodium_mg" | "portions">;
+  };
   plate: { veggie: number; protein: number; grain: number; other: number };
   macros: { carb: number; protein: number; fat: number };
   /** Optional: estimated grams per macro. Absent on older stored analyses. */
@@ -242,7 +252,53 @@ function normalizeAnalysis(raw: Record<string, unknown>): MealAnalysis {
   return analysis;
 }
 
-function buildAnalysisUserText(userNotes?: string | null): string {
+export interface ShareInfo {
+  /** 0-1 */
+  share: number;
+  servings_total: number | null;
+}
+
+function sharedInstruction(s: ShareInfo): string {
+  const people = s.servings_total ?? Math.round(1 / s.share);
+  return `SHARED DISH: this is served family-style for about ${people} people. For this request, estimate the ENTIRE dish shown (the whole pot, tray or platter — all ${people} servings), not one plate: the totals should be roughly ${people} adult servings' worth. "items", "portions" and all amounts must describe the whole dish; the app computes this person's share.`;
+}
+
+/** Scales a whole-dish estimate to the share eaten; keeps the whole estimate. */
+export function applyShare(whole: MealAnalysis, s: ShareInfo): MealAnalysis {
+  const base = whole.shared ? { ...whole, ...whole.shared.whole } : whole;
+  const k = s.share;
+  const sc = (v: number | undefined) => (v == null ? v : Math.round(v * k));
+  const out: MealAnalysis = {
+    ...base,
+    calories_kcal: sc(base.calories_kcal),
+    macros_grams: base.macros_grams
+      ? { carb: sc(base.macros_grams.carb)!, protein: sc(base.macros_grams.protein)!, fat: sc(base.macros_grams.fat)! }
+      : undefined,
+    fiber_g: sc(base.fiber_g),
+    sugar_g: sc(base.sugar_g),
+    sodium_mg: sc(base.sodium_mg),
+    portions: base.portions?.map((p) => ({ item: p.item, grams: Math.round(p.grams * k) })),
+    shared: {
+      share_pct: Math.round(k * 1000) / 10,
+      servings_total: s.servings_total,
+      whole: {
+        calories_kcal: base.calories_kcal,
+        macros_grams: base.macros_grams,
+        fiber_g: base.fiber_g,
+        sugar_g: base.sugar_g,
+        sodium_mg: base.sodium_mg,
+        portions: base.portions,
+      },
+    },
+  };
+  return out;
+}
+
+function buildAnalysisUserText(userNotes?: string | null, share?: ShareInfo | null): string {
+  if (share) {
+    const notes = userNotes?.trim();
+    return `Analyze this meal and return only the JSON object.\n\n${sharedInstruction(share)}${notes ? `\n\nUser notes:\n${notes}` : ""}`;
+  }
   const trimmed = userNotes?.trim();
   if (!trimmed) {
     return "Analyze this meal and return only the JSON object.";
@@ -257,6 +313,7 @@ async function runMealVisionAnalysis(
   ai: Ai,
   images: MealAnalysisImage[],
   userNotes?: string | null,
+  share?: ShareInfo | null,
 ): Promise<string> {
   const userContent = [
     ...images.map((img) => ({
@@ -268,7 +325,7 @@ async function runMealVisionAnalysis(
     })),
     {
       type: "text" as const,
-      text: buildAnalysisUserText(userNotes),
+      text: buildAnalysisUserText(userNotes, share),
     },
   ];
 
@@ -291,13 +348,14 @@ export async function analyzeMealPhotos(
   ai: Ai,
   images: MealAnalysisImage[],
   userNotes?: string | null,
+  share?: ShareInfo | null,
 ): Promise<MealAnalysis> {
   const usable = images.filter((img) => !isHeicMimeType(img.mimeType));
   if (!usable.length) {
     throw new Error("No analyzable photos found for this meal.");
   }
 
-  const raw = await runMealVisionAnalysis(ai, usable, userNotes);
+  const raw = await runMealVisionAnalysis(ai, usable, userNotes, share);
   if (!raw) {
     throw new Error("AI returned no content. Try again.");
   }
@@ -307,17 +365,18 @@ export async function analyzeMealPhotos(
     throw new Error("Could not parse the AI response.");
   }
 
-  return { ...normalizeAnalysis(parsed), source: "photo" };
+  const analysis: MealAnalysis = { ...normalizeAnalysis(parsed), source: "photo" };
+  return share ? applyShare(analysis, share) : analysis;
 }
 
 /** Estimate from the user's description alone (no photo); confidence is always "low". */
-export async function analyzeMealText(ai: Ai, description: string): Promise<MealAnalysis> {
+export async function analyzeMealText(ai: Ai, description: string, share?: ShareInfo | null): Promise<MealAnalysis> {
   const response = (await ai.run(MEAL_VISION_MODEL, {
     messages: [
       { role: "system", content: MEAL_TEXT_PROMPT },
       {
         role: "user",
-        content: `Estimate this meal and return only the JSON object.\n\nWhat the user ate (authoritative; exclude anything they say they skipped):\n${description.trim()}`,
+        content: `Estimate this meal and return only the JSON object.${share ? `\n\n${sharedInstruction(share)}` : ""}\n\nWhat the user ate (authoritative; exclude anything they say they skipped):\n${description.trim()}`,
       },
     ],
     response_format: { type: "json_object" },
@@ -328,5 +387,6 @@ export async function analyzeMealText(ai: Ai, description: string): Promise<Meal
   if (!raw) throw new Error("AI returned no content. Try again.");
   const parsed = parseJsonBlock(raw);
   if (!parsed) throw new Error("Could not parse the AI response.");
-  return { ...normalizeAnalysis(parsed), source: "text", confidence: "low" };
+  const analysis: MealAnalysis = { ...normalizeAnalysis(parsed), source: "text", confidence: "low" };
+  return share ? applyShare(analysis, share) : analysis;
 }

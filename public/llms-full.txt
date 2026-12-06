@@ -9,12 +9,12 @@ All timestamps are UTC (ISO 8601). Each record also stores the time zone and cit
 ## Docs
 
 - [Getting started](/llms/getting-started.md): auth and roles, UTC and time zone rules, travel (`PUT /api/location`), errors, and the daily agent routine
-- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (photo or text-only, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
+- [Meals](/llms/meals.md): log a meal with photos, context (hunger, fullness, location…), AI analysis (photo or text-only, shared family dishes, assumed portions and confidence, errors, automatic retries, status, bulk re-analyze), nutrition corrections, edits, photos, comments
 - [Water](/llms/water.md): log and read water intake
-- [Goals and check-ins](/llms/goals-checkins.md): the dietitian's targets to coach toward, and the daily wellbeing check-in
+- [Goals, meal plan and check-ins](/llms/goals-checkins.md): the dietitian's targets and meal-plan templates to coach toward, the daily wellbeing check-in and its trends
 - [Health data](/llms/health.md): send steps, sleep, energy, weight, workouts (Apple Health / Health Connect), and read them back
 - [Week review and trends](/llms/week-review.md): the dietitian's weekly view, attention flags, the dietitian's feedback, the owner's weekly reflection, multi-week trends
-- [Body composition (InBody)](/llms/inbody.md): InBody scans and the AI scan extraction
+- [Body composition (InBody)](/llms/inbody.md): InBody scans, the AI scan extraction, and muscle-vs-fat alerts
 - [Agent tools](/llms/agent.md): event feed (`GET /api/events?since=`), audit log, data health (`GET /api/status`), energy balance and projected date for the target weight (`GET /api/energy`)
 - [Visits and inbox](/llms/visits.md): the dietitian's visit log (weigh-in, scan, notes) and the unread inbox of comments, notes, corrections and goal changes
 
@@ -317,6 +317,20 @@ Call again until `remaining` is 0.
   older meals. Re-run `/analyze` to fill them.
 - These are estimates from a photo. Say so when you report them.
 
+## Shared (family-style) dishes
+
+When the photo shows the whole pot, tray or platter rather than the owner's
+plate, send `share_pct` (the % of the dish the owner ate, e.g. `25`) and/or
+`servings_total` (how many people it served; share = 1/servings when
+`share_pct` is empty) with the meal — multipart on create, JSON on `PATCH`.
+`/analyze` then estimates the **whole dish** and scales every amount to the
+share. `ai_analysis.shared` = `{ share_pct, servings_total, whole: {
+calories_kcal, macros_grams, fiber_g, … } }` keeps the whole-dish estimate,
+so changing the share later rescales without a new AI call. Turning a normal
+meal into a shared one (or back) clears the estimate so it is re-run: call
+`/analyze` again. Ask "about how much of the pot was yours?" when a photo
+shows a shared dish.
+
 ## Correcting the numbers: `POST /api/meals/:id/nutrition` (dietitian or owner)
 
 When the AI is wrong (portion, hidden oil, the plate wasn't finished), store a
@@ -520,6 +534,37 @@ Every change through `PUT /api/goals` is logged. Send a reason with it:
 "changed_by", "changed_at" }] }`, newest first. When a target moved, tell the
 owner what changed and why rather than letting it look like a bug.
 
+## Meal plan: `GET /api/plan`, `PUT /api/plan` (dietitian or owner)
+
+Beyond daily numbers, the dietitian can prescribe the day: a template per
+meal type, foods to favour and to limit, and a sample day.
+
+```json
+PUT /api/plan
+{ "templates": [
+    { "meal_type": "Breakfast", "title": "Protein breakfast", "min_protein_g": 30, "max_kcal": 550,
+      "min_fiber_g": null, "veg_rich": false, "notes": "2 eggs + white cheese + tomato/cucumber" },
+    { "meal_type": "Dinner", "max_kcal": 750, "veg_rich": true }
+  ],
+  "favour": ["lentils", "çoban salad", "yogurt"],
+  "limit": ["börek", "simit", "cola"],
+  "sample_day": "Breakfast: … · Lunch: … · Dinner: …",
+  "reason": "Starting a protein-first breakfast" }
+```
+
+The whole plan is replaced. Each template needs at least one target
+(`min_protein_g`, `max_kcal`, `min_fiber_g`, `veg_rich`). The agent key can't
+change it. Changes go to the other side's inbox and the `plan.changed` event.
+
+The week review's `plan` reports adherence over the 7 finished days:
+per template `hit` / `judged` days (all meals of that type that day
+together), `no_meal` and `not_analyzed` days, and per day the `misses`
+("protein 18 g < 30 g"); plus `favour` / `limit` foods found in meal items,
+descriptions and notes (`[{ term, count, meal_ids }]`, accent-insensitive).
+A template hit on under 60% of 3+ judged days, and limit-list foods 3+ times,
+become `attention[]` flags. Coach toward the template at the meal itself:
+"breakfast plan is ≥ 30 g protein — add the eggs?"
+
 ## Daily check-in
 
 One record per local day. The dietitian sees these next to the food diary,
@@ -555,6 +600,22 @@ send `null` to clear one.
 
 Ask 3-4 of these in the evening, in one friendly message, rather than all of
 them.
+
+### Check-in trends: `GET /api/checkins/trends?days=28`
+
+Each day of the last `days` (14-90, ending yesterday) with the check-in
+answers beside phone `sleep_h` and `steps`, `intake_kcal` (+
+`intake_complete`), `protein_g` and `late_meals`; plus:
+
+- `patterns`: pairs with ≥ 7 days of data and |r| ≥ 0.3, strongest first, e.g.
+  "Days with longer sleep went with lower cravings (r = −0.52, 18 days)". Pairs
+  checked: sleep → cravings, hunger, energy, calories; sleep quality →
+  cravings; stress → calories, cravings; protein → next-day hunger; late
+  meals → next-night sleep quality; alcohol → next-day energy; steps → mood.
+- `repeated_symptoms`: symptoms on 3+ days (`name`, `days`, `dates`); a
+  symptom on 3+ days in a review window is also an attention flag.
+
+These are hints to ask about, not causes. Mention one at most, as a question.
 
 ---
 
@@ -760,6 +821,11 @@ without a reading from the phone, a visit or an InBody scan).
 `{ target, enabled, days_over, days_judged }` is filled even when `kcal_max`
 is disabled, so the daily estimate can be read against the reference cap.
 
+**Printable report.** The web app's `/review/print?week=YYYY-MM-DD` page is
+the week as a printable document (Print → Save as PDF): summary, goals by
+day, meal plan, flags, check-ins, notes and every meal with its photo.
+There's no PDF endpoint; send the owner or dietitian that link.
+
 **The AI summary refreshes itself** every morning at 05:00 in the owner's
 zone (when anything was logged), so `review.ai_summary` is ready when the
 dietitian opens the review; `POST /api/reports/week/summary` still
@@ -832,6 +898,32 @@ Result fields (kg unless noted): `measured_at`, `weight_kg`,
 `segmental_lean_trunk_kg`, `segmental_lean_right_leg_kg`,
 `segmental_lean_left_leg_kg`, `notes`, `tz`, `city`.
 `measured_at` is UTC.
+
+## Muscle vs fat: `GET /api/inbody/composition`
+
+What the weight change is made of, over all scans:
+
+```json
+{ "scans": 9,
+  "latest": { "measured_at": "…", "weight_kg": 138.3, "muscle_kg": 41.0, "fat_kg": 67.3, "fat_pct": 48.6 },
+  "since_previous": { "from": "…", "to": "…", "days": 21, "weight_kg": -1.0, "muscle_kg": 1.0, "fat_kg": -2.6, "lean_kg": 1.6, "lean_share_pct": null },
+  "over_90_days": { …, "lean_share_pct": 21 },
+  "alerts": [ { "code": "muscle_down_streak", "severity": "high", "title": "Skeletal muscle down two scans in a row (−2.7 kg)", "detail": "…" } ] }
+```
+
+`lean_kg` = weight change − fat change (muscle, water, glycogen). `lean_share_pct`
+= share of the weight lost that was lean (only when ≥ 1 kg was lost); under
+~25% is the usual aim. Alert codes:
+
+- `muscle_down_streak` (high): skeletal muscle fell on two scan-to-scan comparisons in a row (each > 0.2 kg)
+- `lean_share_high` (medium, high at ≥ 50%): ≥ 35% of the weight lost over ~90 days (else since the previous scan) was lean mass
+- `fat_stalled` (medium): weight down ≥ 1 kg but body fat not down
+- `visceral_up` (info), `ecw_tbw_high` (info, > 0.390: fluid can distort readings)
+
+The same alerts appear in the week review's `attention[]` (category `body`)
+while the latest scan is ≤ 60 days old, in the `inbody.added` event, and on
+the Progress page. Raise them with the owner gently and suggest asking the
+dietitian; don't prescribe.
 
 ## Add a result (owner or dietitian)
 

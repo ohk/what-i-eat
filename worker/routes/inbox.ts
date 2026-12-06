@@ -17,7 +17,7 @@ inbox.use("*", async (c, next) => {
 });
 
 export interface InboxItem {
-  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "visit";
+  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "visit";
   id: string;
   at: string;
   by: Role;
@@ -188,6 +188,37 @@ async function collect(db: D1Database, me: Role, since: string, readAt: string |
       by: other,
       title: `Goal changed: ${def?.label ?? r.goal_key} ${parts.join(", ")}`,
       body: clip(r.reason),
+      meal_id: null,
+      week_start: null,
+      url: "/review?tab=goals",
+    });
+  }
+
+  const planRow = await db
+    .prepare("SELECT value, updated_at FROM settings WHERE key = 'meal_plan' AND updated_by = ? AND updated_at >= ?")
+    .bind(other, since)
+    .first<{ value: string; updated_at: string }>();
+  if (planRow) {
+    let body: string | null = null;
+    try {
+      const p = JSON.parse(planRow.value) as { templates?: { meal_type: string }[]; favour?: string[]; limit?: string[] };
+      body = [
+        p.templates?.length ? `Templates: ${p.templates.map((t) => t.meal_type).join(", ")}` : null,
+        p.favour?.length ? `Favour: ${p.favour.slice(0, 6).join(", ")}` : null,
+        p.limit?.length ? `Limit: ${p.limit.slice(0, 6).join(", ")}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    } catch {
+      body = null;
+    }
+    items.push({
+      type: "plan_change",
+      id: `plan:${planRow.updated_at}`,
+      at: planRow.updated_at,
+      by: other,
+      title: "Meal plan updated",
+      body: clip(body),
       meal_id: null,
       week_start: null,
       url: "/review?tab=goals",

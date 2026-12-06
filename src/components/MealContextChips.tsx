@@ -11,6 +11,16 @@ const PLACES = [
 
 const PORTIONS = [25, 50, 75, 100];
 
+/** Share of a family-style dish: label → % of the whole pot. */
+const SHARES: { label: string; pct: number }[] = [
+  { label: "½", pct: 50 },
+  { label: "⅓", pct: 33.3 },
+  { label: "¼", pct: 25 },
+  { label: "⅕", pct: 20 },
+  { label: "⅙", pct: 16.7 },
+  { label: "⅛", pct: 12.5 },
+];
+
 function Chip({ active, onClick, children, label }: { active: boolean; onClick: () => void; children: React.ReactNode; label?: string }) {
   return (
     <button
@@ -67,7 +77,17 @@ export function MealContextChips({ value, onChange }: { value: MealContextInput;
           </Chip>
         ))}
       </Row>
-      <Row title="How much did you eat?">
+      <Row title="Shared dish?" hint="photo shows the whole pot or tray — pick your share">
+        <Chip active={value.share_pct == null} onClick={() => onChange({ ...value, share_pct: null, servings_total: null })}>
+          No
+        </Chip>
+        {SHARES.map((s) => (
+          <Chip key={s.label} active={value.share_pct === s.pct} onClick={() => toggle("share_pct", s.pct)} label={`My share ${s.label}`}>
+            {s.label}
+          </Chip>
+        ))}
+      </Row>
+      <Row title={value.share_pct != null ? "How much of your share did you eat?" : "How much did you eat?"}>
         {PORTIONS.map((p) => (
           <Chip key={p} active={value.portion_pct === p} onClick={() => toggle("portion_pct", p)}>
             {p === 100 ? "All" : `${p}%`}

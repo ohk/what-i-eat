@@ -1,7 +1,7 @@
 import type { MealEntry, MealPhoto, MealWithPhotos, NutritionOverride } from "../types";
 
 const MEAL_COLUMNS =
-  "id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error, ai_error_code, ai_attempts, ai_last_attempt_at, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_by, created_at, updated_at";
+  "id, eaten_at, meal_type, user_notes, dietitian_notes, ai_analysis, ai_analyzed_at, ai_error, ai_error_code, ai_attempts, ai_last_attempt_at, nutrition_override, hunger_before, fullness_after, location, mood, portion_pct, skipped, share_pct, servings_total, tz, city, created_by, created_at, updated_at";
 
 type MealRow = Omit<MealEntry, "nutrition_override"> & { nutrition_override: string | null };
 

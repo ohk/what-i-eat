@@ -30,6 +30,7 @@ import { MacroTrendChart } from "@/components/charts/MacroTrendChart";
 import { MealTypeChart } from "@/components/charts/MealTypeChart";
 import { SegmentalLeanChart } from "@/components/charts/SegmentalLeanChart";
 import { WaterTrendChart } from "@/components/charts/WaterTrendChart";
+import { CompositionCard } from "@/components/CompositionCard";
 import { getWaterTrend, type WaterTrendPoint } from "@/lib/api";
 
 const periods: { id: AnalyticsPeriod; label: string }[] = [
@@ -350,6 +351,8 @@ export function ProgressPage() {
           </Button>
         ))}
       </div>
+
+      <CompositionCard />
 
       {data ? (
         <ProgressSummary

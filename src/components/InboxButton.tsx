@@ -13,6 +13,7 @@ const ICON: Record<InboxItem["type"], typeof Bell> = {
   reflection: ClipboardList,
   nutrition_correction: UtensilsCrossed,
   goal_change: Target,
+  plan_change: ClipboardList,
   visit: Scale,
 };
 

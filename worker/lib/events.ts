@@ -13,6 +13,7 @@ export type EventType =
   | "checkin.saved"
   | "checkin.missing"
   | "goal.changed"
+  | "plan.changed"
   | "weight_target.changed"
   | "inbody.added"
   | "visit.added"

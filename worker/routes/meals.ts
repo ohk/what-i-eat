@@ -20,6 +20,7 @@ import {
   mealsToReanalyze,
 } from "../lib/analysis-queue";
 import { contextFromForm, parseMealContext, type MealContext } from "../lib/meal-context";
+import { reshareAnalysis } from "../lib/analysis-queue";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -134,8 +135,8 @@ meals.post("/", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO meal_entries (id, eaten_at, meal_type, user_notes, dietitian_notes,
-       hunger_before, fullness_after, location, mood, portion_pct, skipped, tz, city, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       hunger_before, fullness_after, location, mood, portion_pct, skipped, share_pct, servings_total, tz, city, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       mealId,
@@ -148,6 +149,8 @@ meals.post("/", async (c) => {
       context.mood ?? null,
       context.portion_pct ?? null,
       context.skipped ?? 0,
+      context.share_pct ?? null,
+      context.servings_total ?? null,
       place?.tz ?? null,
       place?.city ?? null,
       actorOf(c),
@@ -286,6 +289,9 @@ meals.patch("/:id", async (c) => {
       )
         .bind(...contextKeys.map((k) => context[k] ?? null), mealId)
         .run();
+      if (contextKeys.includes("share_pct") || contextKeys.includes("servings_total")) {
+        await reshareAnalysis(c.env, mealId);
+      }
     }
   }
 

@@ -5,6 +5,8 @@ import { emitEvent, listEvents, setSetting } from "../lib/events";
 import { dataStatus, healthSyncStatus } from "../lib/data-status";
 import { buildEnergyReport } from "../lib/energy";
 import { viewerTimeZone } from "../lib/location";
+import { loadPlan, parsePlan, savePlan } from "../lib/meal-plan";
+import { notifyRole, otherRole } from "../lib/reminders";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -67,4 +69,33 @@ energy.put("/target", async (c) => {
     data: { target_weight_kg: kg, reason: typeof body.reason === "string" ? body.reason.slice(0, 500) : null },
   });
   return c.json({ target_weight_kg: kg != null ? Math.round(kg * 10) / 10 : null });
+});
+
+/** GET /api/plan — the dietitian's meal plan; PUT replaces it (dietitian or owner). */
+export const plan = new Hono<AppEnv>();
+plan.use("*", requireKey);
+plan.get("/", async (c) => c.json(await loadPlan(c.env.DB)));
+plan.put("/", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return c.json({ error: "JSON body required" }, 400);
+  let parsed;
+  try {
+    parsed = parsePlan(body);
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+  const role = c.get("role");
+  const saved = await savePlan(c.env.DB, parsed, role);
+  const reason = typeof body.reason === "string" ? body.reason.slice(0, 500) : null;
+  await emitEvent(c.env, "plan.changed", {
+    actor: role,
+    data: { templates: saved.templates.map((t) => t.meal_type), favour: saved.favour, limit: saved.limit, reason },
+  });
+  const to = otherRole(role);
+  if (to) {
+    c.executionCtx.waitUntil(
+      notifyRole(c.env, to, { title: "Meal plan updated", body: reason ?? "Open Goals to see the plan.", url: "/review?tab=goals" }),
+    );
+  }
+  return c.json(saved);
 });

@@ -352,6 +352,12 @@ export function MealDetailDialog({
                         {meal.confidence} confidence
                       </span>
                     )}
+                    {meal.shared && (
+                      <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-900" title="Estimated for the whole dish, then scaled to the share eaten">
+                        Shared dish · {Math.round(meal.shared.share_pct)}%
+                        {meal.shared.whole_kcal != null ? ` of ~${meal.shared.whole_kcal.toLocaleString()} kcal` : ""}
+                      </span>
+                    )}
                     {meal.created_by === "agent" && (
                       <span className="rounded-full bg-muted px-2 py-0.5 text-xs" title="Logged by the AI agent">
                         Logged by agent

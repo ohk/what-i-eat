@@ -17,6 +17,10 @@ export interface MealContext {
   mood: string | null;
   portion_pct: number | null;
   skipped: number;
+  /** Shared dish: % of the photographed dish this person ate. */
+  share_pct: number | null;
+  /** Shared dish: how many people it served (share = 1/servings when share_pct is empty). */
+  servings_total: number | null;
 }
 
 export const MEAL_CONTEXT_FIELDS = [
@@ -26,6 +30,8 @@ export const MEAL_CONTEXT_FIELDS = [
   "mood",
   "portion_pct",
   "skipped",
+  "share_pct",
+  "servings_total",
 ] as const;
 
 type Field = (typeof MEAL_CONTEXT_FIELDS)[number];
@@ -90,6 +96,22 @@ export function parseMealContext(
     return n;
   });
   set("skipped", () => bool(input.skipped));
+  set("share_pct", () => {
+    const v = input.share_pct;
+    if (v === undefined) return undefined;
+    if (v === null || v === "") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0 || n > 100) throw new Error("must be a percentage above 0 and up to 100");
+    return Math.round(n * 10) / 10;
+  });
+  set("servings_total", () => {
+    const v = input.servings_total;
+    if (v === undefined) return undefined;
+    if (v === null || v === "") return null;
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < 1 || n > 40) throw new Error("must be an integer 1-40");
+    return n;
+  });
   return out;
 }
 
@@ -101,4 +123,11 @@ export function contextFromForm(form: FormData): Record<string, unknown> {
     if (typeof v === "string") out[key] = v;
   }
   return out;
+}
+
+/** The share of a shared dish this person ate (0-1), or null for a normal plate. */
+export function effectiveShare(meal: { share_pct?: number | null; servings_total?: number | null }): number | null {
+  if (meal.share_pct != null && meal.share_pct > 0) return Math.min(1, meal.share_pct / 100);
+  if (meal.servings_total != null && meal.servings_total > 1) return 1 / meal.servings_total;
+  return null;
 }

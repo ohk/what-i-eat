@@ -1,7 +1,8 @@
 import type { Env } from "../types";
 import { getMeal } from "./db";
 import { isHeicMimeType } from "./image-mime";
-import { analyzeMealPhotos, analyzeMealText, MEAL_VISION_MODEL, type MealAnalysis } from "./meal-analyze";
+import { analyzeMealPhotos, analyzeMealText, applyShare, MEAL_VISION_MODEL, type MealAnalysis } from "./meal-analyze";
+import { effectiveShare } from "./meal-context";
 import { emitEvent } from "./events";
 
 /** Automatic retries stop after this many failed attempts (manual retries still work). */
@@ -69,12 +70,14 @@ export async function analyzeMealById(env: Env, mealId: string): Promise<void> {
   try {
     let analysis: MealAnalysis;
     const notes = meal.user_notes?.trim() ?? "";
+    const shareK = effectiveShare(meal);
+    const share = shareK != null ? { share: shareK, servings_total: meal.servings_total ?? null } : null;
     if (!meal.photos.length) {
       // No photo: estimate from the description (flagged source "text", confidence "low").
       if (notes.length < 3) {
         throw new AnalysisError("no_photos", "This meal has no photos and no description to estimate from.", false);
       }
-      analysis = await analyzeMealText(env.AI, notes);
+      analysis = await analyzeMealText(env.AI, notes, share);
     } else {
       const images = [];
       for (const photo of meal.photos) {
@@ -89,7 +92,7 @@ export async function analyzeMealById(env: Env, mealId: string): Promise<void> {
       if (images.every((img) => isHeicMimeType(img.mimeType))) {
         throw new AnalysisError("unsupported_image", "Only HEIC photos on this meal; upload a JPEG/PNG/WebP copy.", false);
       }
-      analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes);
+      analysis = await analyzeMealPhotos(env.AI, images, meal.user_notes, share);
     }
     await env.DB.prepare(
       `UPDATE meal_entries SET ai_analysis = ?, ai_analyzed_at = ?, ai_error = NULL, ai_error_code = NULL,
@@ -268,4 +271,34 @@ export async function mealsToReanalyze(
     .bind(...binds)
     .all<{ id: string }>();
   return (results ?? []).map((r) => r.id);
+}
+
+/**
+ * After share_pct / servings_total change: rescale a shared-dish estimate
+ * from its stored whole-dish numbers, or clear the analysis when it was made
+ * for a single plate (or the meal is no longer shared) so it is re-run.
+ */
+export async function reshareAnalysis(env: Env, mealId: string): Promise<void> {
+  const meal = await getMeal(env.DB, mealId);
+  if (!meal?.ai_analysis) return;
+  let a: MealAnalysis;
+  try {
+    a = JSON.parse(meal.ai_analysis) as MealAnalysis;
+  } catch {
+    return;
+  }
+  const k = effectiveShare(meal);
+  const now = new Date().toISOString();
+  if (k != null && a.shared) {
+    const next = applyShare(a, { share: k, servings_total: meal.servings_total ?? null });
+    await env.DB.prepare("UPDATE meal_entries SET ai_analysis = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(next), now, mealId).run();
+    return;
+  }
+  if ((k != null) !== Boolean(a.shared)) {
+    await env.DB.prepare(
+      `UPDATE meal_entries SET ai_analysis = NULL, ai_analyzed_at = NULL, ai_attempts = 0, ai_error = NULL, ai_error_code = NULL, updated_at = ? WHERE id = ?`,
+    )
+      .bind(now, mealId)
+      .run();
+  }
 }

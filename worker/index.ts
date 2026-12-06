@@ -19,7 +19,7 @@ import { retryPendingAnalyses } from "./lib/analysis-queue";
 import { runDailyJobs } from "./lib/daily-jobs";
 import inbox from "./routes/inbox";
 import visits from "./routes/visits";
-import { audit, energy, events, status } from "./routes/ops";
+import { audit, energy, events, plan, status } from "./routes/ops";
 
 const app = new Hono<{ Bindings: Env; Variables: { actor?: Actor } }>();
 
@@ -28,6 +28,7 @@ const AGENT_DENY: { methods: string[]; path: RegExp; why: string }[] = [
   { methods: ["DELETE"], path: /.*/, why: "The agent can't delete records; the owner can undo from the app." },
   { methods: ["PUT", "POST", "PATCH"], path: /^\/api\/goals/, why: "Goals are set by the owner or dietitian." },
   { methods: ["PUT"], path: /^\/api\/energy\/target/, why: "The weight target is set by the owner or dietitian." },
+  { methods: ["PUT", "POST", "PATCH"], path: /^\/api\/plan/, why: "The meal plan is set by the dietitian or owner." },
   { methods: ["POST", "PATCH"], path: /^\/api\/(meals\/[^/]+\/comments|comments)/, why: "Comments are written by people." },
   { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/meals\/[^/]+\/nutrition/, why: "Nutrition corrections are for the dietitian or owner." },
   { methods: ["POST", "PUT", "PATCH"], path: /^\/api\/visits/, why: "Visits are logged by the dietitian." },
@@ -90,6 +91,7 @@ app.route("/api/events", events);
 app.route("/api/audit", audit);
 app.route("/api/status", status);
 app.route("/api/energy", energy);
+app.route("/api/plan", plan);
 
 export default {
   fetch: app.fetch,

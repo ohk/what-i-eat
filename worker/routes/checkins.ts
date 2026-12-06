@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import type { Env, Role } from "../types";
 import { actorOf, getAccessKey, validateKey } from "../lib/auth";
 import { emitEvent } from "../lib/events";
+import { buildCheckinTrends } from "../lib/checkin-trends";
 import { loadCheckins, parseCheckin, upsertCheckin } from "../lib/checkins";
 import { addDays, isDateString, localDate } from "../lib/tz";
-import { ownerTimeZone, parsePlaceInput, resolvePlace } from "../lib/location";
+import { ownerTimeZone, parsePlaceInput, resolvePlace, viewerTimeZone } from "../lib/location";
 
 type AppEnv = { Bindings: Env; Variables: { role: Role } };
 
@@ -27,6 +28,13 @@ checkins.get("/", async (c) => {
   const start = isDateString(from) ? from : addDays(end, -29);
   if (start > end) return c.json({ error: "from must be <= to" }, 400);
   return c.json([...(await loadCheckins(c.env.DB, start, end)).values()]);
+});
+
+/** GET /api/checkins/trends?days=28 — daily check-ins beside sleep, steps and intake, with patterns. */
+checkins.get("/trends", async (c) => {
+  const days = Math.min(90, Math.max(14, Number(c.req.query("days") ?? 28) || 28));
+  const tz = await viewerTimeZone(c.env, c.req);
+  return c.json(await buildCheckinTrends(c.env, tz, days));
 });
 
 /**

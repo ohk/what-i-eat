@@ -10,6 +10,8 @@ import {
 } from "./goals";
 import { loadDailyHealth, type DailyHealth } from "./health";
 import { getLatestInBodyBefore } from "./inbody-db";
+import { analyzeComposition, type CompositionAlert } from "./composition";
+import { loadPlan, reviewPlan, type PlanReview } from "./meal-plan";
 import { parseJsonBlock } from "./inbody-fields";
 import { addDays, isValidTimeZone, localDate, localParts } from "./tz";
 
@@ -54,6 +56,8 @@ export interface MealReview {
   assumptions: string | null;
   /** Logged by owner | dietitian | agent (null before 0.24). */
   created_by: string | null;
+  /** Shared family-style dish: the share eaten and the whole dish's estimate. */
+  shared: { share_pct: number; servings_total: number | null; whole_kcal: number | null } | null;
   kcal: number | null;
   protein_g: number | null;
   carb_g: number | null;
@@ -269,6 +273,8 @@ export interface WeekBody {
   last_weight: { date: string; kg: number; source: string } | null;
   /** Days from the last weigh-in to the window end (null = never weighed). */
   weight_age_days: number | null;
+  /** Muscle/fat alerts from InBody scans up to the window end (latest scan ≤ 60 days old). */
+  composition_alerts: CompositionAlert[];
   latest_inbody: {
     measured_at: string;
     weight_kg: number;
@@ -284,6 +290,8 @@ export interface WeekReview {
   days: DayReview[];
   summary: WeekSummary;
   goals: GoalWeek[];
+  /** Meal-plan adherence (null when the dietitian hasn't set a plan). */
+  plan: PlanReview | null;
   attention: AttentionItem[];
   previous: { week_start: string; summary: WeekSummary; body: WeekBody } | null;
   top_items: { name: string; count: number }[];
@@ -301,6 +309,7 @@ export interface WeekReview {
 interface ParsedAnalysis {
   source?: unknown;
   confidence?: unknown;
+  shared?: { share_pct?: unknown; servings_total?: unknown; whole?: { calories_kcal?: unknown } };
   portions?: unknown;
   assumptions?: unknown;
   description?: string;
@@ -428,6 +437,13 @@ function toMealReview(
       : [],
     assumptions: typeof a?.assumptions === "string" ? a.assumptions : null,
     created_by: meal.created_by ?? null,
+    shared: a?.shared
+      ? {
+          share_pct: num(a.shared.share_pct) ?? 0,
+          servings_total: num(a.shared.servings_total),
+          whole_kcal: num(a.shared.whole?.calories_kcal),
+        }
+      : null,
     ...nutrition,
     sugar_g: num(a?.sugar_g),
     sodium_mg: num(a?.sodium_mg),
@@ -977,6 +993,7 @@ export async function buildWeekReview(
     days: core.days,
     summary: core.summary,
     goals: goalWeeks,
+    plan: reviewPlan(await loadPlan(env.DB), core.days),
     attention: [],
     previous:
       prev.summary.meals_total > 0
@@ -1106,6 +1123,37 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
       title: lw ? `No weigh-in for ${age} days` : "No weight on record",
       detail: lw ? `Last: ${lw.kg} kg on ${lw.date} (${lw.source}).` : "Log a weigh-in, sync a scale, or add an InBody scan.",
     });
+  }
+
+  for (const t of review.plan?.templates ?? []) {
+    if (t.judged < 3 || t.hit / t.judged >= 0.6) continue;
+    const missed = t.days.filter((d) => d.hit === false);
+    push({
+      severity: t.hit / t.judged < 0.4 ? "medium" : "info",
+      category: "nutrition",
+      title: `${t.meal_type} template hit ${t.hit} of ${t.judged} days`,
+      detail: `Template: ${t.targets}. ${listDays(
+        review.days.filter((d) => missed.some((m) => m.date === d.date)),
+        (d) => `${dayName(d.date)} ${missed.find((m) => m.date === d.date)!.misses.join(", ")}`,
+      )}`,
+      dates: missed.map((d) => d.date),
+      meal_ids: missed.flatMap((d) => d.meal_ids),
+    });
+  }
+  const limited = (review.plan?.limit ?? []).filter((f) => f.count > 0);
+  const limitCount = limited.reduce((n, f) => n + f.count, 0);
+  if (limitCount >= 3) {
+    push({
+      severity: "info",
+      category: "nutrition",
+      title: `Foods on the limit list ${limitCount} times`,
+      detail: limited.map((f) => `${f.term} ×${f.count}`).join(", "),
+      meal_ids: [...new Set(limited.flatMap((f) => f.meal_ids))],
+    });
+  }
+
+  for (const a of review.body.composition_alerts ?? []) {
+    push({ severity: a.severity, category: "body", title: a.title, detail: a.detail });
   }
 
   // Meal timing
@@ -1253,6 +1301,16 @@ function buildAttention(review: WeekReview, goals: Goal[]): AttentionItem[] {
 
   // Check-ins
   const checkinDays = review.days.filter((d) => d.checkin);
+  for (const sym of review.summary.checkins.symptoms.filter((x) => x.count >= 3)) {
+    const dates = checkinDays.filter((d) => d.checkin!.symptoms.includes(sym.name)).map((d) => d.date);
+    push({
+      severity: "medium",
+      category: "wellbeing",
+      title: `Repeated symptom: ${sym.name} on ${sym.count} days`,
+      detail: `${listDays(review.days.filter((d) => dates.includes(d.date)))}. Worth asking what was eaten before.`,
+      dates,
+    });
+  }
   const gut = checkinDays.filter((d) => (d.checkin!.digestion ?? 5) <= 2 || d.checkin!.symptoms.length);
   if (gut.length) {
     const sym = review.summary.checkins.symptoms.map((s) => `${s.name}${s.count > 1 ? ` ×${s.count}` : ""}`).join(", ");
@@ -1348,7 +1406,19 @@ async function buildBody(
   ].filter(nonNull);
   const lastWeight = candidates.sort((a, b) => (a.date < b.date ? 1 : -1))[0] ?? null;
   const weightAge = lastWeight ? daysBetween(lastWeight.date, weekEnd) : null;
-  const weightInfo = { last_weight: lastWeight, weight_age_days: weightAge };
+  const { results: scanRows } = await env.DB.prepare(
+    "SELECT * FROM inbody_results WHERE measured_at < ? ORDER BY measured_at DESC LIMIT 40",
+  )
+    .bind(endIso)
+    .all<InBodyResult>();
+  const scansAsc = (scanRows ?? []).reverse();
+  const lastScan = scansAsc.at(-1);
+  const recent = lastScan && daysBetween(localDate(lastScan.measured_at, tz), weekEnd) <= 60;
+  const weightInfo = {
+    last_weight: lastWeight,
+    weight_age_days: weightAge,
+    composition_alerts: recent ? analyzeComposition(scansAsc).alerts : [],
+  };
 
   // Prefer daily phone/scale weigh-ins when there are at least two this week;
   // they show the within-week trend that sparse InBody scans can't.
@@ -1517,6 +1587,13 @@ function summaryInput(review: WeekReview): unknown {
   const s = review.summary;
   return {
     week: `${review.week_start} to ${review.week_end}`,
+    meal_plan: review.plan
+      ? {
+          templates: review.plan.templates.map((t) => ({ meal: t.meal_type, targets: t.targets, hit_days: `${t.hit}/${t.judged}` })),
+          favour_eaten: review.plan.favour.map((f) => `${f.term} ×${f.count}`),
+          limit_eaten: review.plan.limit.filter((f) => f.count).map((f) => `${f.term} ×${f.count}`),
+        }
+      : null,
     goals: review.goals.map((g) => ({
       goal: g.label,
       target: g.format === "time" ? hhmm(g.target) : g.target,

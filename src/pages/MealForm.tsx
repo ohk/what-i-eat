@@ -96,6 +96,8 @@ export function MealFormPage() {
           fullness_after: meal.fullness_after ?? null,
           location: meal.location ?? null,
           portion_pct: meal.portion_pct ?? null,
+          share_pct: meal.share_pct ?? null,
+          servings_total: meal.servings_total ?? null,
         });
         setExistingPhotos(
           meal.photos.map((p) => ({

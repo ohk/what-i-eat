@@ -35,6 +35,8 @@ export interface Meal {
   location?: string | null;
   mood?: string | null;
   portion_pct?: number | null;
+  share_pct?: number | null;
+  servings_total?: number | null;
   /** owner | dietitian | agent (null before 0.24). */
   created_by?: string | null;
   created_at: string;
@@ -47,6 +49,9 @@ export interface MealContextInput {
   fullness_after?: number | null;
   location?: string | null;
   portion_pct?: number | null;
+  /** Shared family-style dish: % of the photographed dish eaten. */
+  share_pct?: number | null;
+  servings_total?: number | null;
 }
 
 export interface NutritionOverride {
@@ -696,6 +701,7 @@ export interface WeekMealReview {
   portions?: { item: string; grams: number }[];
   assumptions?: string | null;
   created_by?: string | null;
+  shared?: { share_pct: number; servings_total: number | null; whole_kcal: number | null } | null;
   user_notes: string | null;
   dietitian_notes: string | null;
   analyzed: boolean;
@@ -955,6 +961,7 @@ export interface WeekReview {
   days: WeekDayReview[];
   summary: WeekSummary;
   goals: GoalWeek[];
+  plan?: PlanReview | null;
   attention: AttentionItem[];
   previous: { week_start: string; summary: WeekSummary; body: WeekBody } | null;
   top_items: { name: string; count: number }[];
@@ -1073,7 +1080,7 @@ export async function reanalyzeMeals(opts: { from?: string; to?: string; limit?:
 }
 
 export interface InboxItem {
-  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "visit";
+  type: "comment" | "weekly_note" | "reflection" | "nutrition_correction" | "goal_change" | "plan_change" | "visit";
   id: string;
   at: string;
   by: Role;
@@ -1293,4 +1300,122 @@ export interface DataStatus {
 
 export async function getDataStatus(): Promise<DataStatus> {
   return apiFetch("/api/status");
+}
+
+// ---- body composition -----------------------------------------------------------
+
+export interface CompositionAlert {
+  code: string;
+  severity: "high" | "medium" | "info";
+  title: string;
+  detail: string;
+  scans: string[];
+}
+
+export interface CompositionChange {
+  from: string;
+  to: string;
+  days: number;
+  weight_kg: number;
+  muscle_kg: number | null;
+  fat_kg: number | null;
+  lean_kg: number | null;
+  lean_share_pct: number | null;
+}
+
+export interface CompositionReport {
+  scans: number;
+  latest: { measured_at: string; weight_kg: number; muscle_kg: number | null; fat_kg: number | null; fat_pct: number | null } | null;
+  since_previous: CompositionChange | null;
+  over_90_days: CompositionChange | null;
+  alerts: CompositionAlert[];
+}
+
+export async function getComposition(): Promise<CompositionReport> {
+  return apiFetch("/api/inbody/composition");
+}
+
+// ---- meal plan --------------------------------------------------------------------
+
+export interface MealTemplate {
+  meal_type: string;
+  title: string | null;
+  min_protein_g: number | null;
+  max_kcal: number | null;
+  min_fiber_g: number | null;
+  veg_rich: boolean;
+  notes: string | null;
+}
+
+export interface MealPlan {
+  templates: MealTemplate[];
+  favour: string[];
+  limit: string[];
+  sample_day: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface PlanReview {
+  templates: {
+    meal_type: string;
+    title: string | null;
+    targets: string;
+    hit: number;
+    judged: number;
+    no_meal: number;
+    not_analyzed: number;
+    days: { date: string; meal_ids: string[]; hit: boolean | null; reason: "no_meal" | "not_analyzed" | null; misses: string[] }[];
+  }[];
+  favour: { term: string; count: number; meal_ids: string[] }[];
+  limit: { term: string; count: number; meal_ids: string[] }[];
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export async function getPlan(): Promise<MealPlan> {
+  return apiFetch("/api/plan");
+}
+
+export async function savePlan(plan: Omit<MealPlan, "updated_at" | "updated_by">, reason?: string): Promise<MealPlan> {
+  return apiFetch("/api/plan", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...plan, reason }),
+  });
+}
+
+// ---- check-in trends --------------------------------------------------------------
+
+export interface CheckinTrendDay {
+  date: string;
+  energy: number | null;
+  mood: number | null;
+  stress: number | null;
+  hunger: number | null;
+  cravings: number | null;
+  digestion: number | null;
+  sleep_quality: number | null;
+  alcohol_drinks: number | null;
+  symptoms: string[];
+  sleep_h: number | null;
+  steps: number | null;
+  intake_kcal: number | null;
+  intake_complete: boolean;
+  protein_g: number | null;
+  late_meals: number;
+}
+
+export interface CheckinTrends {
+  from: string;
+  to: string;
+  days: CheckinTrendDay[];
+  checkin_days: number;
+  patterns: { x: string; y: string; lag: 0 | 1; n: number; r: number; strength: "weak" | "moderate" | "strong"; sentence: string }[];
+  repeated_symptoms: { name: string; days: number; dates: string[] }[];
+  note: string;
+}
+
+export async function getCheckinTrends(days = 28): Promise<CheckinTrends> {
+  return apiFetch(`/api/checkins/trends?days=${days}`);
 }

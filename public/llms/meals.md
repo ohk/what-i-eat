@@ -126,6 +126,20 @@ Call again until `remaining` is 0.
   older meals. Re-run `/analyze` to fill them.
 - These are estimates from a photo. Say so when you report them.
 
+## Shared (family-style) dishes
+
+When the photo shows the whole pot, tray or platter rather than the owner's
+plate, send `share_pct` (the % of the dish the owner ate, e.g. `25`) and/or
+`servings_total` (how many people it served; share = 1/servings when
+`share_pct` is empty) with the meal — multipart on create, JSON on `PATCH`.
+`/analyze` then estimates the **whole dish** and scales every amount to the
+share. `ai_analysis.shared` = `{ share_pct, servings_total, whole: {
+calories_kcal, macros_grams, fiber_g, … } }` keeps the whole-dish estimate,
+so changing the share later rescales without a new AI call. Turning a normal
+meal into a shared one (or back) clears the estimate so it is re-run: call
+`/analyze` again. Ask "about how much of the pot was yours?" when a photo
+shows a shared dish.
+
 ## Correcting the numbers: `POST /api/meals/:id/nutrition` (dietitian or owner)
 
 When the AI is wrong (portion, hidden oil, the plate wasn't finished), store a
